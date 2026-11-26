@@ -39,6 +39,20 @@ export interface EmbedRequest {
   message: string;
 }
 
+export interface ActivityGrid {
+  grid_size: number;
+  block_size: number;
+  image_width: number;
+  image_height: number;
+  levels: number[];
+  bits_per_cell: number[];
+  fobp_cells: number[];
+  max_cell_bits: number;
+  touched_cells: number;
+  total_fobp: number;
+  last_touched_row: number;
+}
+
 export interface SchemeEmbedResult {
   scheme: SchemeName;
   status: EmbedStatus;
@@ -51,6 +65,7 @@ export interface SchemeEmbedResult {
   stego_png_base64: string | null;
   heatmap_png_base64: string | null;
   calculation_trace: CalculationTrace | null;
+  activity_grid?: ActivityGrid | null;
 }
 
 export interface CalculationStep {
@@ -163,4 +178,28 @@ export interface ExtractResponse {
   auto_detected: boolean;
   ambiguous: boolean;
   candidates: ExtractionCandidate[];
+}
+
+export interface InspectRequest {
+  motif: string;
+  filename: string;
+  message: string;
+  scheme: SchemeName;
+  row: number;
+  col: number;
+  block_size?: number;
+}
+
+export interface InspectResponse {
+  scheme: SchemeName;
+  row_start: number;
+  col_start: number;
+  block_size: number;
+  touched: boolean;
+  bits_embedded: number;
+  pairs_embedded: number;
+  fobp_count: number;
+  avg_diff: number;
+  steps: CalculationStep[];
+  note: string | null;
 }
