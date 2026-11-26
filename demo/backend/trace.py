@@ -853,6 +853,39 @@ def build_activity_grid_and_offsets(
     return activity_grid, row_bit_offsets
 
 
+def build_empty_micro_grid(
+    cover: Image.Image | np.ndarray,
+    row_start: int,
+    col_start: int,
+    block_size: int,
+) -> dict[str, object]:
+    """Build a zero-activity `micro_grid` populated with cover RGB pixels."""
+    source = (
+        cover
+        if isinstance(cover, np.ndarray)
+        else np.asarray(cover.convert("RGB"), dtype=np.uint8)
+    )
+    height, width, _ = source.shape
+    row_end = min(height, row_start + block_size)
+    col_end = min(width, col_start + block_size)
+    actual_rows = max(0, row_end - row_start)
+    actual_cols = max(0, col_end - col_start)
+    num_pair_slots = actual_rows * (actual_cols // 2)
+    rgb_after = (
+        source[row_start:row_end, col_start:col_end, :].reshape(-1, 3).tolist()
+        if actual_rows > 0 and actual_cols > 0
+        else []
+    )
+    return {
+        "rows": actual_rows,
+        "cols": actual_cols,
+        "rgb_after": rgb_after,
+        "pair_bits": [0] * num_pair_slots,
+        "pair_fobp": [False] * num_pair_slots,
+        "max_pair_bits": 0,
+    }
+
+
 def inspect_block(
     scheme: str,
     cover: Image.Image,
@@ -863,8 +896,9 @@ def inspect_block(
     block_size: int = 16,
     row_bit_offsets: list[int] | None = None,
     max_steps: int = 16,
+    exact_pair: bool = False,
 ) -> dict[str, object]:
-    """Inspect a single `(row_start, col_start)` block in O(1) using `row_bit_offsets`."""
+    """Inspect a single `(row_start, col_start)` block or exact pixel pair in O(1)."""
     if scheme not in ("scheme1", "scheme2", "scheme3"):
         raise ValueError(f"Unknown scheme: {scheme}")
 
@@ -875,6 +909,9 @@ def inspect_block(
         raise ValueError(
             f"Block origin ({row_start}, {col_start}) out of bounds for {width}x{height} image."
         )
+
+    effective_col_start = col_start & ~1 if exact_pair else col_start
+    include_micro_grid = (not exact_pair) and (block_size <= 16)
 
     packed = pack_message(payload)
     total_bits = len(packed) * 8
@@ -887,10 +924,15 @@ def inspect_block(
     )
 
     if offsets[row_start] >= total_bits:
+        micro_grid = (
+            build_empty_micro_grid(source, row_start, col_start, block_size)
+            if include_micro_grid
+            else None
+        )
         return {
             "scheme": scheme,
             "row_start": row_start,
-            "col_start": col_start,
+            "col_start": effective_col_start,
             "block_size": block_size,
             "touched": False,
             "bits_embedded": 0,
@@ -898,20 +940,42 @@ def inspect_block(
             "fobp_count": 0,
             "avg_diff": 0.0,
             "steps": [],
-            "note": f"Untouched region — payload finished before row {row_start + 1}.",
+            "micro_grid": micro_grid,
+            "note": (
+                f"Untouched pair — payload finished before row {row_start + 1}."
+                if exact_pair
+                else f"Untouched region — payload finished before row {row_start + 1}."
+            ),
         }
 
-    row_end = min(height, row_start + block_size)
-    col_end = min(width, col_start + block_size)
     pair_width = (width // 2) * 2
     num_pairs = pair_width // 2
-    start_pair = (col_start + 1) // 2
-    end_pair = min(num_pairs, (col_end + 1) // 2)
+    if exact_pair:
+        row_end = row_start + 1
+        col_end = min(width, effective_col_start + 2)
+        start_pair = effective_col_start // 2
+        end_pair = min(num_pairs, start_pair + 1)
+    else:
+        row_end = min(height, row_start + block_size)
+        col_end = min(width, col_start + block_size)
+        start_pair = (col_start + 1) // 2
+        end_pair = min(num_pairs, (col_end + 1) // 2)
+
+    actual_rows = row_end - row_start
+    actual_cols = col_end - col_start
+    pairs_per_row = actual_cols // 2
+    pair_bits: list[int] | None = (
+        [0] * (actual_rows * pairs_per_row) if include_micro_grid else None
+    )
+    pair_fobp: list[bool] | None = (
+        [False] * (actual_rows * pairs_per_row) if include_micro_grid else None
+    )
 
     bits_embedded = 0
     pairs_embedded = 0
     fobp_count = 0
     diff_sum = 0
+    skipped_by_indicator: int | None = None
     # Store lightweight records so we only materialize full _step dicts for chosen steps.
     records: list[tuple[int, int, int, tuple[int, int], int, RangeEntry, int, int, bool, int | None]] = []
     fobp_indices: list[int] = []
@@ -951,6 +1015,8 @@ def inspect_block(
                 col = pair_idx * 2
                 indicator = int(source[row, col, 0]) & 0b11
                 if indicator not in (1, 2):
+                    if exact_pair:
+                        skipped_by_indicator = indicator
                     continue
                 ch = indicator
                 b0 = int(source[row, col, ch])
@@ -974,6 +1040,14 @@ def inspect_block(
                 if fobp_triggered:
                     fobp_count += 1
                     fobp_indices.append(pairs_embedded)
+
+                if pair_bits is not None and pair_fobp is not None:
+                    local_pair_col = pair_idx - start_pair
+                    if 0 <= local_pair_col < pairs_per_row:
+                        pair_slot = (row - row_start) * pairs_per_row + local_pair_col
+                        pair_bits[pair_slot] += entry.bits
+                        if fobp_triggered:
+                            pair_fobp[pair_slot] = True
 
                 records.append(
                     (
@@ -1045,6 +1119,16 @@ def inspect_block(
                         fobp_count += 1
                         fobp_indices.append(pairs_embedded)
 
+                    if pair_bits is not None and pair_fobp is not None:
+                        local_pair_col = pair_idx - start_pair
+                        if 0 <= local_pair_col < pairs_per_row:
+                            pair_slot = (
+                                row - row_start
+                            ) * pairs_per_row + local_pair_col
+                            pair_bits[pair_slot] += entry.bits
+                            if fobp_triggered:
+                                pair_fobp[pair_slot] = True
+
                     records.append(
                         (
                             row,
@@ -1065,10 +1149,27 @@ def inspect_block(
                     cursor += entry.bits
 
     if pairs_embedded == 0:
+        micro_grid = (
+            build_empty_micro_grid(source, row_start, col_start, block_size)
+            if include_micro_grid
+            else None
+        )
+        if exact_pair and skipped_by_indicator is not None:
+            note = (
+                f"Untouched pair — Scheme 1 Red indicator (0b{skipped_by_indicator:02b}) "
+                f"skipped row {row_start + 1}, cols {effective_col_start + 1}–{effective_col_start + 2}."
+            )
+        elif exact_pair:
+            note = (
+                f"Untouched pair — no payload bits embedded at row {row_start + 1}, "
+                f"cols {effective_col_start + 1}–{effective_col_start + 2}."
+            )
+        else:
+            note = "Untouched region — no payload bits embedded in this block."
         return {
             "scheme": scheme,
             "row_start": row_start,
-            "col_start": col_start,
+            "col_start": effective_col_start,
             "block_size": block_size,
             "touched": False,
             "bits_embedded": 0,
@@ -1076,10 +1177,15 @@ def inspect_block(
             "fobp_count": 0,
             "avg_diff": 0.0,
             "steps": [],
-            "note": "Untouched region — no payload bits embedded in this block.",
+            "micro_grid": micro_grid,
+            "note": note,
         }
 
-    chosen = _pick_block_step_indices(pairs_embedded, fobp_indices, max_steps)
+    chosen = (
+        list(range(pairs_embedded))
+        if exact_pair
+        else _pick_block_step_indices(pairs_embedded, fobp_indices, max_steps)
+    )
     steps: list[dict[str, object]] = []
     for idx in chosen:
         row, col, ch, before, _, entry, _, val, fobp_triggered, indicator = records[idx]
@@ -1104,10 +1210,23 @@ def inspect_block(
             )
         )
 
+    micro_grid_result: dict[str, object] | None = None
+    if include_micro_grid and pair_bits is not None and pair_fobp is not None:
+        micro_grid_result = {
+            "rows": actual_rows,
+            "cols": actual_cols,
+            "rgb_after": target[row_start:row_end, col_start:col_end, :]
+            .reshape(-1, 3)
+            .tolist(),
+            "pair_bits": pair_bits,
+            "pair_fobp": pair_fobp,
+            "max_pair_bits": max(pair_bits, default=0),
+        }
+
     return {
         "scheme": scheme,
         "row_start": row_start,
-        "col_start": col_start,
+        "col_start": effective_col_start,
         "block_size": block_size,
         "touched": True,
         "bits_embedded": bits_embedded,
@@ -1115,5 +1234,6 @@ def inspect_block(
         "fobp_count": fobp_count,
         "avg_diff": round(diff_sum / pairs_embedded, 2),
         "steps": steps,
+        "micro_grid": micro_grid_result,
         "note": None,
     }

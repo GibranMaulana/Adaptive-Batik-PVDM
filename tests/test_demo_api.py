@@ -953,3 +953,321 @@ def test_activity_grid_speed_parity_fobp_and_cache_eviction():
         _embed(f"Bounded cache test payload #{i}")
     assert len(_INSPECT_CACHE) <= _INSPECT_CACHE_MAX_ENTRIES
     assert _INSPECT_CACHE_MAX_ENTRIES == 24
+
+
+def test_inspect_micro_grid_16x16_contract_and_bit_parity():
+    cover_response = client.get("/api/samples/parang/parang_01.png")
+    assert cover_response.status_code == 200
+    with Image.open(io.BytesIO(cover_response.content)) as cover_img:
+        cover = cover_img.convert("RGB")
+
+    message = "Micro-grid 16x16 pixel patch contract verification — Batik " * 18
+    embed_body = _embed(message)
+    results_by_scheme = {r["scheme"]: r for r in embed_body["results"]}
+    expected_micro_keys = {
+        "rows",
+        "cols",
+        "rgb_after",
+        "pair_bits",
+        "pair_fobp",
+        "max_pair_bits",
+    }
+
+    for scheme in ("scheme1", "scheme2", "scheme3"):
+        stego = _png_from_result(results_by_scheme[scheme], "stego_png_base64")
+        resp = client.post(
+            "/api/inspect",
+            json={
+                "motif": "parang",
+                "filename": "parang_01.png",
+                "message": message,
+                "scheme": scheme,
+                "row": 0,
+                "col": 0,
+                "block_size": 16,
+                "exact_pair": False,
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["touched"] is True
+        mg = body["micro_grid"]
+        assert mg is not None
+        assert set(mg.keys()) == expected_micro_keys
+        assert mg["rows"] == 16
+        assert mg["cols"] == 16
+        assert len(mg["rgb_after"]) == 256
+        assert len(mg["pair_bits"]) == 128
+        assert len(mg["pair_fobp"]) == 128
+        assert sum(mg["pair_bits"]) == body["bits_embedded"]
+        assert mg["max_pair_bits"] == max(mg["pair_bits"])
+        assert mg["max_pair_bits"] > 0
+        assert all(isinstance(flag, bool) for flag in mg["pair_fobp"])
+        assert sum(1 for flag in mg["pair_fobp"] if flag) <= body["fobp_count"]
+        if body["fobp_count"] > 0:
+            assert any(mg["pair_fobp"])
+        else:
+            assert not any(mg["pair_fobp"])
+
+        for r in range(16):
+            for c in range(16):
+                assert mg["rgb_after"][r * 16 + c] == list(stego.getpixel((c, r)))
+
+    # Untouched block still returns 16x16 micro_grid populated with cover pixels.
+    untouched = client.post(
+        "/api/inspect",
+        json={
+            "motif": "parang",
+            "filename": "parang_01.png",
+            "message": "Short payload for untouched micro_grid",
+            "scheme": "scheme3",
+            "row": 496,
+            "col": 496,
+            "block_size": 16,
+            "exact_pair": False,
+        },
+    )
+    assert untouched.status_code == 200, untouched.text
+    untouched_body = untouched.json()
+    assert untouched_body["touched"] is False
+    untouched_mg = untouched_body["micro_grid"]
+    assert untouched_mg is not None
+    assert untouched_mg["rows"] == 16
+    assert untouched_mg["cols"] == 16
+    assert len(untouched_mg["rgb_after"]) == 256
+    assert untouched_mg["pair_bits"] == [0] * 128
+    assert untouched_mg["pair_fobp"] == [False] * 128
+    assert untouched_mg["max_pair_bits"] == 0
+    assert sum(untouched_mg["pair_bits"]) == untouched_body["bits_embedded"]
+    for r in range(16):
+        for c in range(16):
+            assert untouched_mg["rgb_after"][r * 16 + c] == list(
+                cover.getpixel((496 + c, 496 + r))
+            )
+
+    # Scheme 1 overflow returns 16x16 cover-pixel micro_grid with zero bits.
+    overflow = client.post(
+        "/api/inspect",
+        json={
+            "motif": "parang",
+            "filename": "parang_01.png",
+            "message": "A" * (50 * 1024),
+            "scheme": "scheme1",
+            "row": 0,
+            "col": 0,
+            "block_size": 16,
+            "exact_pair": False,
+        },
+    )
+    assert overflow.status_code == 200, overflow.text
+    overflow_body = overflow.json()
+    assert overflow_body["touched"] is False
+    overflow_mg = overflow_body["micro_grid"]
+    assert overflow_mg is not None
+    assert overflow_mg["rows"] == 16
+    assert overflow_mg["cols"] == 16
+    assert len(overflow_mg["rgb_after"]) == 256
+    assert overflow_mg["pair_bits"] == [0] * 128
+    assert overflow_mg["pair_fobp"] == [False] * 128
+    assert overflow_mg["max_pair_bits"] == 0
+    assert overflow_mg["rgb_after"][0] == list(cover.getpixel((0, 0)))
+
+    # Blocks larger than 16x16 omit micro_grid.
+    large_block = client.post(
+        "/api/inspect",
+        json={
+            "motif": "parang",
+            "filename": "parang_01.png",
+            "message": message,
+            "scheme": "scheme3",
+            "row": 0,
+            "col": 0,
+            "block_size": 32,
+            "exact_pair": False,
+        },
+    )
+    assert large_block.status_code == 200, large_block.text
+    assert large_block.json()["micro_grid"] is None
+
+    # Synthetic boundary image verifies pair_fobp marks authentic FOBP pairs.
+    boundary_cover = Image.fromarray(np.zeros((16, 16, 3), dtype=np.uint8), mode="RGB")
+    boundary_payload = b"\xff\xff\xff\xff\xff\xff"
+    boundary_stego, boundary_stats = scheme2_embed(boundary_cover, boundary_payload)
+    boundary_block = inspect_block(
+        "scheme2",
+        boundary_cover,
+        boundary_stego,
+        boundary_payload,
+        row_start=0,
+        col_start=0,
+        block_size=16,
+        exact_pair=False,
+    )
+    assert boundary_stats["fobp_count"] > 0
+    assert boundary_block["micro_grid"] is not None
+    assert any(boundary_block["micro_grid"]["pair_fobp"])
+    assert (
+        sum(boundary_block["micro_grid"]["pair_bits"])
+        == boundary_block["bits_embedded"]
+    )
+
+
+def test_inspect_exact_pair_returns_only_single_pair_steps_and_no_micro_grid():
+    message = "Exact single-pair inspection verification — Batik PVDM " * 18
+    embed_body = _embed(message)
+    results_by_scheme = {r["scheme"]: r for r in embed_body["results"]}
+
+    # Schemes 2 & 3: test both even and odd col (must snap col & ~1) and verify all 3 RGB channels.
+    for scheme in ("scheme2", "scheme3"):
+        stego = _png_from_result(results_by_scheme[scheme], "stego_png_base64")
+        block_resp = client.post(
+            "/api/inspect",
+            json={
+                "motif": "parang",
+                "filename": "parang_01.png",
+                "message": message,
+                "scheme": scheme,
+                "row": 0,
+                "col": 0,
+                "block_size": 16,
+                "exact_pair": False,
+            },
+        )
+        assert block_resp.status_code == 200, block_resp.text
+        block_mg = block_resp.json()["micro_grid"]
+        assert block_mg is not None
+
+        for row, col, req_block_size in [(0, 4, 2), (2, 7, 16)]:
+            col_aligned = col & ~1
+            resp = client.post(
+                "/api/inspect",
+                json={
+                    "motif": "parang",
+                    "filename": "parang_01.png",
+                    "message": message,
+                    "scheme": scheme,
+                    "row": row,
+                    "col": col,
+                    "block_size": req_block_size,
+                    "exact_pair": True,
+                },
+            )
+            assert resp.status_code == 200, resp.text
+            body = resp.json()
+            assert body["touched"] is True
+            assert body["micro_grid"] is None
+            assert body["row_start"] == row
+            assert body["col_start"] == col_aligned
+            steps = body["steps"]
+            assert len(steps) == 3
+            assert [s["channel"] for s in steps] == ["R", "G", "B"]
+            assert all(
+                s["row"] == row and s["columns"] == [col_aligned, col_aligned + 1]
+                for s in steps
+            )
+            pair_slot = row * 8 + (col_aligned // 2)
+            assert sum(s["bits"] for s in steps) == body["bits_embedded"]
+            assert body["bits_embedded"] == block_mg["pair_bits"][pair_slot]
+            assert any(s["fobp_triggered"] for s in steps) == block_mg["pair_fobp"][pair_slot]
+            for step in steps:
+                assert step["frem_after"] == step["payload_value"]
+                assert step["rgb_after"] == [
+                    list(stego.getpixel((col_aligned, row))),
+                    list(stego.getpixel((col_aligned + 1, row))),
+                ]
+
+    # Scheme 1: verify an active pair (1 step, G or B) and a skipped indicator pair (0 steps).
+    s1_block = client.post(
+        "/api/inspect",
+        json={
+            "motif": "parang",
+            "filename": "parang_01.png",
+            "message": message,
+            "scheme": "scheme1",
+            "row": 0,
+            "col": 0,
+            "block_size": 16,
+            "exact_pair": False,
+        },
+    )
+    assert s1_block.status_code == 200, s1_block.text
+    s1_mg = s1_block.json()["micro_grid"]
+    assert s1_mg is not None
+
+    active_idx = next(i for i, bits in enumerate(s1_mg["pair_bits"]) if bits > 0)
+    active_row, active_pair_col = divmod(active_idx, 8)
+    active_col_even = active_pair_col * 2
+    s1_active = client.post(
+        "/api/inspect",
+        json={
+            "motif": "parang",
+            "filename": "parang_01.png",
+            "message": message,
+            "scheme": "scheme1",
+            "row": active_row,
+            "col": active_col_even + 1,  # odd col snaps to active_col_even
+            "block_size": 2,
+            "exact_pair": True,
+        },
+    )
+    assert s1_active.status_code == 200, s1_active.text
+    s1_active_body = s1_active.json()
+    assert s1_active_body["touched"] is True
+    assert s1_active_body["micro_grid"] is None
+    assert s1_active_body["col_start"] == active_col_even
+    assert len(s1_active_body["steps"]) == 1
+    step = s1_active_body["steps"][0]
+    assert step["row"] == active_row
+    assert step["columns"] == [active_col_even, active_col_even + 1]
+    assert step["channel"] in ("G", "B")
+    assert step["bits"] == s1_mg["pair_bits"][active_idx]
+    assert step["frem_after"] == step["payload_value"]
+
+    skipped_idx = next(
+        (i for i, bits in enumerate(s1_mg["pair_bits"]) if bits == 0), None
+    )
+    if skipped_idx is not None:
+        skip_row, skip_pair_col = divmod(skipped_idx, 8)
+        skip_col = skip_pair_col * 2
+        s1_skipped = client.post(
+            "/api/inspect",
+            json={
+                "motif": "parang",
+                "filename": "parang_01.png",
+                "message": message,
+                "scheme": "scheme1",
+                "row": skip_row,
+                "col": skip_col,
+                "block_size": 2,
+                "exact_pair": True,
+            },
+        )
+        assert s1_skipped.status_code == 200, s1_skipped.text
+        s1_skipped_body = s1_skipped.json()
+        assert s1_skipped_body["touched"] is False
+        assert s1_skipped_body["steps"] == []
+        assert s1_skipped_body["bits_embedded"] == 0
+        assert s1_skipped_body["micro_grid"] is None
+        assert s1_skipped_body["note"]
+
+    # Untouched pair beyond payload end returns micro_grid=None and snapped col_start.
+    untouched_pair = client.post(
+        "/api/inspect",
+        json={
+            "motif": "parang",
+            "filename": "parang_01.png",
+            "message": "Short payload",
+            "scheme": "scheme3",
+            "row": 496,
+            "col": 497,
+            "block_size": 2,
+            "exact_pair": True,
+        },
+    )
+    assert untouched_pair.status_code == 200, untouched_pair.text
+    up_body = untouched_pair.json()
+    assert up_body["touched"] is False
+    assert up_body["col_start"] == 496
+    assert up_body["steps"] == []
+    assert up_body["micro_grid"] is None
+    assert up_body["note"]

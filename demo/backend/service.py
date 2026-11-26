@@ -35,6 +35,7 @@ from demo.backend.schemas import (  # noqa: E402
 from demo.backend.trace import (  # noqa: E402
     build_activity_grid_and_offsets,
     build_calculation_trace,
+    build_empty_micro_grid,
     build_row_trace,
     inspect_block,
 )
@@ -328,8 +329,9 @@ def inspect_embed_block(
     row: int,
     col: int,
     block_size: int = 16,
+    exact_pair: bool = False,
 ) -> InspectResponse:
-    """Inspect a `(row, col)` block on demand using cached stego + row bit offsets."""
+    """Inspect a `(row, col)` block or exact pixel pair on demand using cached stego + row bit offsets."""
     # Always validate sample path first so unknown samples raise FileNotFoundError.
     sample_path(motif, filename)
 
@@ -343,10 +345,16 @@ def inspect_embed_block(
         resolved_capacity = _capacity_summary(capacity_fn(cover))
         required_bits = (len(payload) + 4) * 8
         if required_bits > resolved_capacity.capacity_bits:
+            effective_col = col & ~1 if exact_pair else col
+            micro_grid = (
+                build_empty_micro_grid(cover, row, col, block_size)
+                if not exact_pair and block_size <= 16
+                else None
+            )
             return InspectResponse(
                 scheme=scheme,
                 row_start=row,
-                col_start=col,
+                col_start=effective_col,
                 block_size=block_size,
                 touched=False,
                 bits_embedded=0,
@@ -354,6 +362,7 @@ def inspect_embed_block(
                 fobp_count=0,
                 avg_diff=0.0,
                 steps=[],
+                micro_grid=micro_grid,
                 note=(
                     f"Payload overflow — payload + 32-bit header requires {required_bits} bits, "
                     f"exceeding {scheme} capacity of {resolved_capacity.capacity_bits} bits "
@@ -375,6 +384,7 @@ def inspect_embed_block(
         col_start=col,
         block_size=block_size,
         row_bit_offsets=row_bit_offsets,
+        exact_pair=exact_pair,
     )
     return InspectResponse(**block)
 

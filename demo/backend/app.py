@@ -118,6 +118,7 @@ def inspect_embed(request: InspectRequest) -> InspectResponse:
             row=request.row,
             col=request.col,
             block_size=request.block_size,
+            exact_pair=request.exact_pair,
         )
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

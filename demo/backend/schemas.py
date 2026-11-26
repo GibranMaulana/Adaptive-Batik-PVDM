@@ -78,6 +78,7 @@ class InspectRequest(BaseModel):
     row: int = Field(ge=0, lt=512)
     col: int = Field(ge=0, lt=512)
     block_size: int = Field(default=16, ge=2, le=64)
+    exact_pair: bool = False
 
 
 class InspectResponse(BaseModel):
@@ -91,6 +92,7 @@ class InspectResponse(BaseModel):
     fobp_count: int
     avg_diff: float
     steps: list[dict[str, object]]
+    micro_grid: dict[str, object] | None = None
     note: str | None = None
 
 
