@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGSAP } from '@gsap/react';
 import gsap from 'gsap';
-import { AlertCircle, ArrowUpRight, Loader2, Sparkles } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, LayoutGrid, List, Loader2, Sparkles } from 'lucide-react';
 import { embedPayloadStream, fetchHealth, fetchSamples } from '../api/client';
 import type {
   EmbedStreamEvent,
@@ -13,11 +13,16 @@ import type {
   SchemeLiveState,
   SchemeName,
 } from '../api/types';
+import { CellInspectorDrawer } from '../components/hifi/CellInspectorDrawer';
 import {
   FourImageComparison,
   type ComparisonViewMode,
 } from '../components/hifi/FourImageComparison';
 import { HiFiExtractor, type HiFiPreloadExtract } from '../components/hifi/HiFiExtractor';
+import {
+  PixelActivityGrid,
+  type SelectedActivityCell,
+} from '../components/hifi/PixelActivityGrid';
 import { SchemeCalculationLog } from '../components/hifi/SchemeCalculationLog';
 import { TopSampleSlider } from '../components/hifi/TopSampleSlider';
 import {
@@ -32,6 +37,7 @@ gsap.registerPlugin(useGSAP);
 
 type ActiveMode = 'embed' | 'extract';
 type EmbedStage = 'compose' | 'results';
+type BottomViewMode = 'grid' | 'log';
 
 interface HiFiConverterProps {
   onNavigate: (path: string) => void;
@@ -186,6 +192,8 @@ export function HiFiConverter({ onNavigate }: HiFiConverterProps) {
   const [isStreaming, setIsStreaming] = useState(false);
   const [embedError, setEmbedError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ComparisonViewMode>('stego');
+  const [bottomViewMode, setBottomViewMode] = useState<BottomViewMode>('grid');
+  const [selectedGridCell, setSelectedGridCell] = useState<SelectedActivityCell | null>(null);
   const [hasPendingPacing, setHasPendingPacing] = useState(false);
   const [embedRunId, setEmbedRunId] = useState(0);
 
@@ -199,6 +207,7 @@ export function HiFiConverter({ onNavigate }: HiFiConverterProps) {
     width: number;
     height: number;
     payloadBytes: number;
+    message: string;
   } | null>(null);
 
   const [preloadExtract, setPreloadExtract] = useState<HiFiPreloadExtract | null>(null);
@@ -715,6 +724,8 @@ export function HiFiConverter({ onNavigate }: HiFiConverterProps) {
 
     setEmbedError(null);
     setViewMode('stego');
+    setBottomViewMode('grid');
+    setSelectedGridCell(null);
     setEmbedRunId((prev) => prev + 1);
     setSchemeStates(createInitialSchemeStates());
     setActiveRunMeta({
@@ -724,6 +735,7 @@ export function HiFiConverter({ onNavigate }: HiFiConverterProps) {
       width: selectedSample.width,
       height: selectedSample.height,
       payloadBytes,
+      message,
     });
     setIsStreaming(true);
 
@@ -825,6 +837,7 @@ export function HiFiConverter({ onNavigate }: HiFiConverterProps) {
   const handleBackToCompose = () => {
     abortActiveStream();
     setEmbedError(null);
+    setSelectedGridCell(null);
     setEmbedStage('compose');
   };
 
@@ -1090,18 +1103,101 @@ export function HiFiConverter({ onNavigate }: HiFiConverterProps) {
               onExtractFile={handleExtractFile}
             />
 
-            {/* Bottom Row: 3 Independent Persistent Scrollable Calculation Log Panels */}
-            <section
-              aria-label="Per-scheme calculation logs"
-              className="mt-3.5 grid grid-cols-1 gap-3.5 lg:grid-cols-3"
-            >
-              {ALL_SCHEMES.map((schemeName) => (
-                <SchemeCalculationLog
-                  key={`${schemeName}-${embedRunId}`}
-                  state={schemeStates[schemeName]}
+            {/* View Switcher Bar: Activity Grid (default) | Row Log */}
+            <div className="mt-4 mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs text-[#6B665C]">
+                <span className="font-semibold tracking-tight text-[#111110]">
+                  {bottomViewMode === 'grid' ? '32×32 Pixel Activity Grids' : 'Row-by-Row Trace'}
+                </span>
+                <span className="hidden text-[11px] sm:inline">
+                  {bottomViewMode === 'grid'
+                    ? '· Click any 16×16 block square to inspect pixel-pair math'
+                    : '· Uncapped live embedding ledger'}
+                </span>
+              </div>
+
+              <div
+                className="inline-flex rounded-full border border-[#E4DFD3] bg-[#FDFCF9] p-0.5"
+                role="tablist"
+                aria-label="Detail view mode"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={bottomViewMode === 'grid'}
+                  onClick={() => setBottomViewMode('grid')}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                    bottomViewMode === 'grid'
+                      ? 'bg-[#111110] text-[#FDFCF9]'
+                      : 'text-[#6B665C] hover:text-[#111110]'
+                  }`}
+                >
+                  <LayoutGrid className="h-3 w-3 shrink-0" />
+                  <span>Activity Grid</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={bottomViewMode === 'log'}
+                  onClick={() => setBottomViewMode('log')}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                    bottomViewMode === 'log'
+                      ? 'bg-[#111110] text-[#FDFCF9]'
+                      : 'text-[#6B665C] hover:text-[#111110]'
+                  }`}
+                >
+                  <List className="h-3 w-3 shrink-0" />
+                  <span>Row Log</span>
+                </button>
+              </div>
+            </div>
+
+            {bottomViewMode === 'grid' ? (
+              <>
+                <PixelActivityGrid
+                  key={`grid-${embedRunId}`}
+                  schemes={schemeStates}
+                  selectedCell={selectedGridCell}
+                  onSelectCell={(cell) =>
+                    setSelectedGridCell((prev) =>
+                      prev &&
+                      prev.scheme === cell.scheme &&
+                      prev.gx === cell.gx &&
+                      prev.gy === cell.gy
+                        ? null
+                        : cell,
+                    )
+                  }
                 />
-              ))}
-            </section>
+
+                {selectedGridCell && (
+                  <CellInspectorDrawer
+                    motif={activeRunMeta.motif}
+                    filename={activeRunMeta.filename}
+                    message={activeRunMeta.message}
+                    selectedCell={selectedGridCell}
+                    onChangeScheme={(nextScheme) =>
+                      setSelectedGridCell((prev) =>
+                        prev ? { ...prev, scheme: nextScheme } : prev,
+                      )
+                    }
+                    onClose={() => setSelectedGridCell(null)}
+                  />
+                )}
+              </>
+            ) : (
+              <section
+                aria-label="Per-scheme calculation logs"
+                className="grid grid-cols-1 gap-3.5 lg:grid-cols-3"
+              >
+                {ALL_SCHEMES.map((schemeName) => (
+                  <SchemeCalculationLog
+                    key={`${schemeName}-${embedRunId}`}
+                    state={schemeStates[schemeName]}
+                  />
+                ))}
+              </section>
+            )}
           </main>
         )}
 

@@ -4,6 +4,8 @@ import type {
   EmbedStreamEvent,
   ExtractResponse,
   HealthResponse,
+  InspectRequest,
+  InspectResponse,
   SampleCatalogResponse,
   SchemeName,
 } from './types';
@@ -62,6 +64,18 @@ export async function embedPayload(payload: EmbedRequest): Promise<EmbedResponse
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+  });
+}
+
+export async function inspectBlock(
+  payload: InspectRequest,
+  signal?: AbortSignal,
+): Promise<InspectResponse> {
+  return requestJson<InspectResponse>('/api/inspect', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
   });
 }
 
