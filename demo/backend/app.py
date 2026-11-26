@@ -18,6 +18,8 @@ from demo.backend.schemas import (  # noqa: E402
     EmbedResponse,
     ExtractResponse,
     HealthResponse,
+    InspectRequest,
+    InspectResponse,
     SampleCatalogResponse,
     SchemeName,
 )
@@ -25,6 +27,7 @@ from demo.backend.service import (  # noqa: E402
     embed_all,
     embed_stream,
     extract_candidates,
+    inspect_embed_block,
     list_samples,
     load_sample,
     load_uploaded_png,
@@ -77,7 +80,12 @@ def embed(request: EmbedRequest) -> EmbedResponse:
         motif=request.motif,
         filename=request.filename,
         payload_bytes=len(payload),
-        results=embed_all(cover, payload),
+        results=embed_all(
+            cover,
+            payload,
+            motif=request.motif,
+            filename=request.filename,
+        ),
     )
 
 
@@ -96,6 +104,23 @@ def embed_streaming(request: EmbedRequest) -> StreamingResponse:
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@app.post("/api/inspect", response_model=InspectResponse)
+def inspect_embed(request: InspectRequest) -> InspectResponse:
+    payload = request.message.encode("utf-8")
+    try:
+        return inspect_embed_block(
+            motif=request.motif,
+            filename=request.filename,
+            payload=payload,
+            scheme=request.scheme,
+            row=request.row,
+            col=request.col,
+            block_size=request.block_size,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @app.post("/api/extract", response_model=ExtractResponse)

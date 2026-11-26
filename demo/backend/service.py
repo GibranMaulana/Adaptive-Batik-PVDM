@@ -6,11 +6,14 @@ import asyncio
 import base64
 import concurrent.futures
 import functools
+import hashlib
 import io
 import json
 import math
 import sys
+import threading
 import time
+from collections import OrderedDict
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Callable
@@ -25,10 +28,16 @@ from PIL import Image  # noqa: E402
 from demo.backend.schemas import (  # noqa: E402
     CapacitySummary,
     ExtractionCandidate,
+    InspectResponse,
     SampleSummary,
     SchemeEmbedResult,
 )
-from demo.backend.trace import build_calculation_trace, build_row_trace  # noqa: E402
+from demo.backend.trace import (  # noqa: E402
+    build_activity_grid_and_offsets,
+    build_calculation_trace,
+    build_row_trace,
+    inspect_block,
+)
 from src.evaluation_metrics import compute_psnr, compute_ssim  # noqa: E402
 from src.pvdm_rgb_batik import (  # noqa: E402
     scheme1_capacity,
@@ -57,6 +66,42 @@ _SCHEMES: dict[str, tuple[Callable, Callable, Callable]] = {
     "scheme2": (scheme2_embed, scheme2_extract, scheme2_capacity),
     "scheme3": (scheme3_embed, scheme3_extract, scheme3_capacity),
 }
+
+_INSPECT_CACHE_MAX_ENTRIES = 24
+_INSPECT_CACHE_LOCK = threading.Lock()
+_INSPECT_CACHE: OrderedDict[
+    tuple[str, str, str, str], tuple[Image.Image, Image.Image, list[int]]
+] = OrderedDict()
+
+
+def _inspect_cache_key(
+    motif: str, filename: str, payload: bytes, scheme: str
+) -> tuple[str, str, str, str]:
+    digest = hashlib.sha256(payload).hexdigest()
+    return (motif, filename, digest, scheme)
+
+
+def _inspect_cache_get(
+    key: tuple[str, str, str, str],
+) -> tuple[Image.Image, Image.Image, list[int]] | None:
+    with _INSPECT_CACHE_LOCK:
+        entry = _INSPECT_CACHE.get(key)
+        if entry is not None:
+            _INSPECT_CACHE.move_to_end(key)
+        return entry
+
+
+def _inspect_cache_put(
+    key: tuple[str, str, str, str],
+    cover: Image.Image,
+    stego: Image.Image,
+    row_bit_offsets: list[int],
+) -> None:
+    with _INSPECT_CACHE_LOCK:
+        _INSPECT_CACHE[key] = (cover, stego, row_bit_offsets)
+        _INSPECT_CACHE.move_to_end(key)
+        while len(_INSPECT_CACHE) > _INSPECT_CACHE_MAX_ENTRIES:
+            _INSPECT_CACHE.popitem(last=False)
 
 
 def _capacity_summary(capacity: dict) -> CapacitySummary:
@@ -159,6 +204,8 @@ def _embed_single_scheme_with_trace(
     capacity: CapacitySummary | None = None,
     *,
     include_row_trace: bool = False,
+    motif: str | None = None,
+    filename: str | None = None,
 ) -> tuple[SchemeEmbedResult, list[dict[str, object]]]:
     """Run a single PVDM scheme independently and optionally build uncapped row trace."""
     embed_fn, _, capacity_fn = _SCHEMES[name]
@@ -188,6 +235,16 @@ def _embed_single_scheme_with_trace(
         rows = (
             build_row_trace(name, cover, stego, payload) if include_row_trace else []
         )
+        activity_grid, row_bit_offsets = build_activity_grid_and_offsets(
+            name, cover, stego, payload
+        )
+        if motif is not None and filename is not None:
+            _inspect_cache_put(
+                _inspect_cache_key(motif, filename, payload, name),
+                cover,
+                stego,
+                row_bit_offsets,
+            )
         return (
             SchemeEmbedResult(
                 scheme=name,
@@ -200,6 +257,7 @@ def _embed_single_scheme_with_trace(
                 stego_png_base64=png_base64(stego),
                 heatmap_png_base64=png_base64(difference_heatmap(cover, stego)),
                 calculation_trace=build_calculation_trace(name, cover, stego, payload),
+                activity_grid=activity_grid,
             ),
             rows,
         )
@@ -220,24 +278,105 @@ def embed_single_scheme(
     cover: Image.Image,
     payload: bytes,
     capacity: CapacitySummary | None = None,
+    *,
+    motif: str | None = None,
+    filename: str | None = None,
 ) -> SchemeEmbedResult:
     """Run a single PVDM scheme independently so overflows/failures remain isolated."""
     result, _ = _embed_single_scheme_with_trace(
-        name, cover, payload, capacity, include_row_trace=False
+        name,
+        cover,
+        payload,
+        capacity,
+        include_row_trace=False,
+        motif=motif,
+        filename=filename,
     )
     return result
 
 
-def embed_all(cover: Image.Image, payload: bytes) -> list[SchemeEmbedResult]:
+def embed_all(
+    cover: Image.Image,
+    payload: bytes,
+    *,
+    motif: str | None = None,
+    filename: str | None = None,
+) -> list[SchemeEmbedResult]:
     """Run all schemes concurrently while preserving [scheme1, scheme2, scheme3] order."""
     scheme_names = list(_SCHEMES)
     cover_copies = {name: cover.copy() for name in scheme_names}
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
         futures = {
-            name: executor.submit(embed_single_scheme, name, cover_copies[name], payload)
+            name: executor.submit(
+                embed_single_scheme,
+                name,
+                cover_copies[name],
+                payload,
+                motif=motif,
+                filename=filename,
+            )
             for name in scheme_names
         }
         return [futures[name].result() for name in scheme_names]
+
+
+def inspect_embed_block(
+    motif: str,
+    filename: str,
+    payload: bytes,
+    scheme: str,
+    row: int,
+    col: int,
+    block_size: int = 16,
+) -> InspectResponse:
+    """Inspect a `(row, col)` block on demand using cached stego + row bit offsets."""
+    # Always validate sample path first so unknown samples raise FileNotFoundError.
+    sample_path(motif, filename)
+
+    key = _inspect_cache_key(motif, filename, payload, scheme)
+    cached = _inspect_cache_get(key)
+    if cached is not None:
+        cover, stego, row_bit_offsets = cached
+    else:
+        cover = load_sample(motif, filename)
+        embed_fn, _, capacity_fn = _SCHEMES[scheme]
+        resolved_capacity = _capacity_summary(capacity_fn(cover))
+        required_bits = (len(payload) + 4) * 8
+        if required_bits > resolved_capacity.capacity_bits:
+            return InspectResponse(
+                scheme=scheme,
+                row_start=row,
+                col_start=col,
+                block_size=block_size,
+                touched=False,
+                bits_embedded=0,
+                pairs_embedded=0,
+                fobp_count=0,
+                avg_diff=0.0,
+                steps=[],
+                note=(
+                    f"Payload overflow — payload + 32-bit header requires {required_bits} bits, "
+                    f"exceeding {scheme} capacity of {resolved_capacity.capacity_bits} bits "
+                    f"({resolved_capacity.max_payload_bytes} payload bytes maximum)."
+                ),
+            )
+        stego, _ = embed_fn(cover, payload)
+        _, row_bit_offsets = build_activity_grid_and_offsets(
+            scheme, cover, stego, payload
+        )
+        _inspect_cache_put(key, cover, stego, row_bit_offsets)
+
+    block = inspect_block(
+        scheme,
+        cover,
+        stego,
+        payload,
+        row_start=row,
+        col_start=col,
+        block_size=block_size,
+        row_bit_offsets=row_bit_offsets,
+    )
+    return InspectResponse(**block)
 
 
 async def embed_stream(
@@ -271,6 +410,8 @@ async def embed_stream(
                     payload,
                     capacity,
                     include_row_trace=True,
+                    motif=motif,
+                    filename=filename,
                 )
             except Exception as exc:
                 result = SchemeEmbedResult(

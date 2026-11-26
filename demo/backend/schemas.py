@@ -60,6 +60,7 @@ class SchemeEmbedResult(BaseModel):
     # Read-only observations of the engine output for the live demo UI.  This
     # does not alter the PVDM algorithm or the generated stego image.
     calculation_trace: dict[str, object] | None = None
+    activity_grid: dict[str, object] | None = None
 
 
 class EmbedResponse(BaseModel):
@@ -67,6 +68,30 @@ class EmbedResponse(BaseModel):
     filename: str
     payload_bytes: int
     results: list[SchemeEmbedResult]
+
+
+class InspectRequest(BaseModel):
+    motif: str = Field(min_length=1)
+    filename: str = Field(min_length=1)
+    message: str
+    scheme: SchemeName
+    row: int = Field(ge=0, lt=512)
+    col: int = Field(ge=0, lt=512)
+    block_size: int = Field(default=16, ge=2, le=64)
+
+
+class InspectResponse(BaseModel):
+    scheme: SchemeName
+    row_start: int
+    col_start: int
+    block_size: int
+    touched: bool
+    bits_embedded: int
+    pairs_embedded: int
+    fobp_count: int
+    avg_diff: float
+    steps: list[dict[str, object]]
+    note: str | None = None
 
 
 class ExtractionCandidate(BaseModel):

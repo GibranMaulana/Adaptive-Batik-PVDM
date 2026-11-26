@@ -13,8 +13,18 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from demo.backend.app import app
-from demo.backend.service import _list_samples_cached
-from demo.backend.trace import build_calculation_trace, build_row_trace
+from demo.backend.service import (
+    _INSPECT_CACHE,
+    _INSPECT_CACHE_LOCK,
+    _INSPECT_CACHE_MAX_ENTRIES,
+    _list_samples_cached,
+)
+from demo.backend.trace import (
+    build_activity_grid_and_offsets,
+    build_calculation_trace,
+    build_row_trace,
+    inspect_block,
+)
 from src.evaluation_metrics import compute_ber
 from src.pvdm_core import embed_pair
 from src.pvdm_rgb_batik import scheme1_embed, scheme2_embed, scheme3_embed
@@ -603,3 +613,343 @@ def test_embed_stream_returns_404_for_unknown_sample():
         json={"motif": "unknown", "filename": "missing.png", "message": "hello"},
     )
     assert response.status_code == 404
+
+
+def _assert_valid_activity_grid(grid: dict, expected_fobp: int) -> None:
+    expected_grid_keys = {
+        "grid_size",
+        "block_size",
+        "image_width",
+        "image_height",
+        "levels",
+        "bits_per_cell",
+        "fobp_cells",
+        "max_cell_bits",
+        "touched_cells",
+        "total_fobp",
+        "last_touched_row",
+    }
+    assert set(grid.keys()) == expected_grid_keys
+    assert grid["grid_size"] == 32
+    assert grid["block_size"] == 16
+    assert grid["image_width"] == 512
+    assert grid["image_height"] == 512
+    assert len(grid["levels"]) == 1024
+    assert len(grid["bits_per_cell"]) == 1024
+    assert grid["touched_cells"] > 0
+    assert grid["max_cell_bits"] == max(grid["bits_per_cell"])
+    assert grid["max_cell_bits"] > 0
+    assert grid["touched_cells"] == sum(1 for bits in grid["bits_per_cell"] if bits > 0)
+    assert grid["total_fobp"] == expected_fobp
+    assert 0 <= grid["last_touched_row"] < 512
+
+    for level, bits in zip(grid["levels"], grid["bits_per_cell"]):
+        assert isinstance(level, int) and 0 <= level <= 4
+        if bits == 0:
+            assert level == 0
+        else:
+            assert 1 <= level <= 4
+
+    assert grid["fobp_cells"] == sorted(set(grid["fobp_cells"]))
+    for cell_idx in grid["fobp_cells"]:
+        assert 0 <= cell_idx < 1024
+        assert grid["bits_per_cell"][cell_idx] > 0
+
+
+def test_activity_grid_returned_on_embed_and_embed_stream():
+    message = "Activity grid contract verification — Batik PVDM " * 12
+
+    embed_body = _embed(message)
+    embed_grids: dict[str, dict] = {}
+    for result in embed_body["results"]:
+        assert result["status"] == "ok", result
+        grid = result["activity_grid"]
+        assert grid is not None
+        _assert_valid_activity_grid(grid, result["embed_stats"]["fobp_count"])
+        embed_grids[result["scheme"]] = grid
+
+    with client.stream(
+        "POST",
+        "/api/embed/stream",
+        json={"motif": "parang", "filename": "parang_01.png", "message": message},
+    ) as response:
+        assert response.status_code == 200
+        events = _parse_strict_ndjson("".join(response.iter_text()))
+
+    stream_results = {
+        event["scheme"]: event["result"]
+        for event in events
+        if event["type"] == "scheme_result"
+    }
+    assert set(stream_results.keys()) == {"scheme1", "scheme2", "scheme3"}
+    for scheme, result in stream_results.items():
+        assert result["status"] == "ok", result
+        grid = result["activity_grid"]
+        assert grid is not None
+        _assert_valid_activity_grid(grid, result["embed_stats"]["fobp_count"])
+        assert grid == embed_grids[scheme]
+
+
+def test_inspect_touched_block_returns_authentic_steps_for_all_schemes():
+    cover_response = client.get("/api/samples/parang/parang_01.png")
+    assert cover_response.status_code == 200
+    with Image.open(io.BytesIO(cover_response.content)) as cover_img:
+        cover = cover_img.convert("RGB")
+
+    message = "Inspect block authentic PVDM verification — Batik " * 20
+    embed_body = _embed(message)
+    results_by_scheme = {r["scheme"]: r for r in embed_body["results"]}
+
+    expected_step_keys = {
+        "row",
+        "columns",
+        "channel",
+        "before",
+        "after",
+        "rgb_before",
+        "rgb_after",
+        "difference_before",
+        "difference_after",
+        "range",
+        "bits",
+        "payload_bits",
+        "payload_value",
+        "frem_before",
+        "frem_after",
+        "fobp_triggered",
+    }
+
+    for scheme in ("scheme1", "scheme2", "scheme3"):
+        embed_res = results_by_scheme[scheme]
+        stego = _png_from_result(embed_res, "stego_png_base64")
+        grid = embed_res["activity_grid"]
+
+        resp = client.post(
+            "/api/inspect",
+            json={
+                "motif": "parang",
+                "filename": "parang_01.png",
+                "message": message,
+                "scheme": scheme,
+                "row": 0,
+                "col": 0,
+                "block_size": 16,
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["scheme"] == scheme
+        assert body["row_start"] == 0
+        assert body["col_start"] == 0
+        assert body["block_size"] == 16
+        assert body["touched"] is True
+        assert body["bits_embedded"] > 0
+        assert body["bits_embedded"] == grid["bits_per_cell"][0]
+        assert body["pairs_embedded"] > 0
+        assert body["fobp_count"] >= 0
+        assert isinstance(body["avg_diff"], (int, float))
+        assert body["note"] is None
+
+        steps = body["steps"]
+        assert 1 <= len(steps) <= 16
+        for step in steps:
+            assert expected_step_keys.issubset(step.keys())
+            row = step["row"]
+            col0, col1 = step["columns"]
+            assert 0 <= row < 16
+            assert 0 <= col0 < 16 and col1 == col0 + 1
+            assert step["frem_after"] == step["payload_value"]
+            assert step["range"][0] <= step["difference_after"] <= step["range"][1]
+            assert step["rgb_before"] == [
+                list(cover.getpixel((col0, row))),
+                list(cover.getpixel((col1, row))),
+            ]
+            assert step["rgb_after"] == [
+                list(stego.getpixel((col0, row))),
+                list(stego.getpixel((col1, row))),
+            ]
+            _, _, expected_fobp = embed_pair(
+                step["before"][0],
+                step["before"][1],
+                step["payload_value"],
+                step["bits"],
+            )
+            assert step["fobp_triggered"] is expected_fobp
+            if scheme == "scheme1":
+                assert step["indicator"] in (1, 2)
+            else:
+                assert "indicator" not in step
+
+
+def test_inspect_untouched_bottom_block_returns_false_and_note():
+    message = "Small payload leaving bottom blocks untouched"
+    _embed(message)
+
+    for scheme in ("scheme1", "scheme2", "scheme3"):
+        resp = client.post(
+            "/api/inspect",
+            json={
+                "motif": "parang",
+                "filename": "parang_01.png",
+                "message": message,
+                "scheme": scheme,
+                "row": 496,
+                "col": 496,
+                "block_size": 16,
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["scheme"] == scheme
+        assert body["row_start"] == 496
+        assert body["col_start"] == 496
+        assert body["block_size"] == 16
+        assert body["touched"] is False
+        assert body["bits_embedded"] == 0
+        assert body["pairs_embedded"] == 0
+        assert body["fobp_count"] == 0
+        assert body["avg_diff"] == 0.0
+        assert body["steps"] == []
+        assert body["note"]
+        assert "Untouched" in body["note"]
+        assert "497" in body["note"]
+
+
+def test_inspect_scheme1_50kb_overflow_and_unknown_sample_404():
+    big_message = "A" * (50 * 1024)
+    resp = client.post(
+        "/api/inspect",
+        json={
+            "motif": "parang",
+            "filename": "parang_01.png",
+            "message": big_message,
+            "scheme": "scheme1",
+            "row": 0,
+            "col": 0,
+            "block_size": 16,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["scheme"] == "scheme1"
+    assert body["touched"] is False
+    assert body["bits_embedded"] == 0
+    assert body["pairs_embedded"] == 0
+    assert body["fobp_count"] == 0
+    assert body["steps"] == []
+    assert body["note"]
+    assert "overflow" in body["note"].lower() or "exceed" in body["note"].lower()
+
+    not_found = client.post(
+        "/api/inspect",
+        json={
+            "motif": "unknown",
+            "filename": "missing.png",
+            "message": "hello",
+            "scheme": "scheme3",
+            "row": 0,
+            "col": 0,
+        },
+    )
+    assert not_found.status_code == 404
+
+
+def test_activity_grid_speed_parity_fobp_and_cache_eviction():
+    # 1) 50 KB build_activity_grid_and_offsets speed + deep block bit alignment parity.
+    cover_response = client.get("/api/samples/parang/parang_01.png")
+    assert cover_response.status_code == 200
+    with Image.open(io.BytesIO(cover_response.content)) as cover_img:
+        parang_cover = cover_img.convert("RGB")
+
+    big_payload = b"A" * (50 * 1024)
+    stego3, stats3 = scheme3_embed(parang_cover, big_payload)
+
+    t0 = time.perf_counter()
+    grid3, offsets3 = build_activity_grid_and_offsets(
+        "scheme3", parang_cover, stego3, big_payload
+    )
+    elapsed_ms = (time.perf_counter() - t0) * 1000
+    assert elapsed_ms < 100.0, f"build_activity_grid_and_offsets took {elapsed_ms:.1f}ms"
+    assert len(offsets3) == 512
+    _assert_valid_activity_grid(grid3, stats3["fobp_count"])
+
+    # Verify O(1) inspect_block matches activity_grid on mid-payload and final-row blocks
+    # both with cached offsets and with row_bit_offsets=None.
+    last_gy = grid3["last_touched_row"] // 16
+    for gy, gx in [(0, 0), (max(0, last_gy // 2), 15), (last_gy, 0)]:
+        block_cached = inspect_block(
+            "scheme3",
+            parang_cover,
+            stego3,
+            big_payload,
+            row_start=gy * 16,
+            col_start=gx * 16,
+            block_size=16,
+            row_bit_offsets=offsets3,
+        )
+        block_fresh = inspect_block(
+            "scheme3",
+            parang_cover,
+            stego3,
+            big_payload,
+            row_start=gy * 16,
+            col_start=gx * 16,
+            block_size=16,
+            row_bit_offsets=None,
+        )
+        assert block_cached == block_fresh
+        assert block_cached["bits_embedded"] == grid3["bits_per_cell"][gy * 32 + gx]
+        for step in block_cached["steps"]:
+            assert step["frem_after"] == step["payload_value"]
+
+    # 2) Boundary FOBP image surfaces fobp_cells and FOBP-triggered steps.
+    boundary_cover = Image.fromarray(np.zeros((32, 32, 3), dtype=np.uint8), mode="RGB")
+    boundary_payload = b"\xff\xff\xff\xff\xff\xff" * 4
+    boundary_stego, boundary_stats = scheme2_embed(boundary_cover, boundary_payload)
+    b_grid, b_offsets = build_activity_grid_and_offsets(
+        "scheme2", boundary_cover, boundary_stego, boundary_payload, grid_size=4
+    )
+    assert boundary_stats["fobp_count"] > 0
+    assert b_grid["total_fobp"] == boundary_stats["fobp_count"]
+    assert len(b_grid["fobp_cells"]) > 0
+    first_fobp_cell = b_grid["fobp_cells"][0]
+    f_gy, f_gx = divmod(first_fobp_cell, 4)
+    fobp_block = inspect_block(
+        "scheme2",
+        boundary_cover,
+        boundary_stego,
+        boundary_payload,
+        row_start=f_gy * b_grid["block_size"],
+        col_start=f_gx * b_grid["block_size"],
+        block_size=b_grid["block_size"],
+        row_bit_offsets=b_offsets,
+    )
+    assert fobp_block["touched"] is True
+    assert fobp_block["fobp_count"] > 0
+    assert any(step["fobp_triggered"] is True for step in fobp_block["steps"])
+
+    # 3) Cache miss path & bounded 24-entry cache size enforcement.
+    with _INSPECT_CACHE_LOCK:
+        _INSPECT_CACHE.clear()
+
+    miss_resp = client.post(
+        "/api/inspect",
+        json={
+            "motif": "kawung",
+            "filename": "kawung_01.png",
+            "message": "Cache miss inspect verification",
+            "scheme": "scheme3",
+            "row": 0,
+            "col": 0,
+            "block_size": 16,
+        },
+    )
+    assert miss_resp.status_code == 200, miss_resp.text
+    assert miss_resp.json()["touched"] is True
+    assert len(_INSPECT_CACHE) == 1
+
+    # Exceeding 24 entries must keep cache strictly bounded at 24.
+    for i in range(9):
+        _embed(f"Bounded cache test payload #{i}")
+    assert len(_INSPECT_CACHE) <= _INSPECT_CACHE_MAX_ENTRIES
+    assert _INSPECT_CACHE_MAX_ENTRIES == 24

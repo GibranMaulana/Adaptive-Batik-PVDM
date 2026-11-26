@@ -444,3 +444,676 @@ def build_row_trace(
         )
 
     return rows
+
+
+def _pick_block_step_indices(
+    total: int, fobp_indices: list[int], max_steps: int
+) -> list[int]:
+    """Select up to `max_steps` chronological step indices inside a block.
+
+    Prioritizes index 0 (first written pair), FOBP-triggered pairs, and evenly
+    distributed pairs across the block.
+    """
+    if total <= 0 or max_steps <= 0:
+        return []
+    if total <= max_steps:
+        return list(range(total))
+
+    selected: set[int] = {0}
+
+    non_zero_fobp = [idx for idx in fobp_indices if 0 < idx < total]
+    fobp_slots = max_steps - len(selected)
+    if len(non_zero_fobp) <= fobp_slots:
+        selected.update(non_zero_fobp)
+    elif fobp_slots > 0:
+        if fobp_slots == 1:
+            selected.add(non_zero_fobp[0])
+        else:
+            last_fobp_pos = len(non_zero_fobp) - 1
+            for i in range(fobp_slots):
+                pos = round(i * last_fobp_pos / (fobp_slots - 1))
+                selected.add(non_zero_fobp[pos])
+
+    if len(selected) < max_steps:
+        if max_steps > 1:
+            for i in range(max_steps):
+                if len(selected) >= max_steps:
+                    break
+                candidate = round(i * (total - 1) / (max_steps - 1))
+                selected.add(candidate)
+
+    if len(selected) < max_steps:
+        remaining = [idx for idx in range(total) if idx not in selected]
+        needed = max_steps - len(selected)
+        if needed >= len(remaining):
+            selected.update(remaining)
+        elif needed == 1:
+            selected.add(remaining[-1])
+        else:
+            last_rem_pos = len(remaining) - 1
+            for i in range(needed):
+                pos = round(i * last_rem_pos / (needed - 1))
+                selected.add(remaining[pos])
+
+    return sorted(selected)
+
+
+def _compute_row_bit_offsets_only(
+    scheme: str, source: np.ndarray, total_bits: int
+) -> list[int]:
+    """Fast vectorized row-start bit-cursor scan for O(1) block inspection."""
+    height, width, _ = source.shape
+    pair_width = (width // 2) * 2
+    if height == 0 or pair_width == 0 or total_bits <= 0:
+        return [0] * height
+
+    p0_all = source[:, :pair_width:2, :]
+    p1_all = source[:, 1:pair_width:2, :]
+
+    if scheme == "scheme1":
+        indicators_all = p0_all[:, :, 0] & 0b11
+        is_g = indicators_all == 1
+        is_b = indicators_all == 2
+        bits_all = np.zeros(indicators_all.shape, dtype=np.uint8)
+        if bool(np.any(is_g)):
+            diffs_g = np.abs(
+                p0_all[:, :, 1].astype(np.int16) - p1_all[:, :, 1].astype(np.int16)
+            )
+            bits_all[is_g] = _SCHEME1_G_BITS[diffs_g[is_g]]
+        if bool(np.any(is_b)):
+            diffs_b = np.abs(
+                p0_all[:, :, 2].astype(np.int16) - p1_all[:, :, 2].astype(np.int16)
+            )
+            bits_all[is_b] = _SCHEME1_B_BITS[diffs_b[is_b]]
+        row_totals = bits_all.sum(axis=1, dtype=np.int64)
+        row_bits_2d = bits_all
+    else:
+        luts = _SCHEME2_LUTS if scheme == "scheme2" else _SCHEME3_LUTS
+        diffs_all = np.abs(p0_all.astype(np.int16) - p1_all.astype(np.int16))
+        bits_all = np.empty_like(p0_all, dtype=np.uint8)
+        for ch, (_, bits_lut) in enumerate(luts):
+            bits_all[:, :, ch] = bits_lut[diffs_all[:, :, ch]]
+        row_bits_2d = bits_all.reshape(height, -1)
+        row_totals = row_bits_2d.sum(axis=1, dtype=np.int64)
+
+    row_cum = np.cumsum(row_totals, dtype=np.int64)
+    if int(row_cum[-1]) == 0:
+        return [0] * height
+
+    if int(row_cum[-1]) >= total_bits:
+        last_row_idx = int(np.searchsorted(row_cum, total_bits, side="left"))
+        start_cursor = 0 if last_row_idx == 0 else int(row_cum[last_row_idx - 1])
+        last_cum = np.cumsum(row_bits_2d[last_row_idx], dtype=np.int64)
+        stop_idx = int(
+            np.searchsorted(last_cum, total_bits - start_cursor, side="left")
+        )
+        final_cursor = start_cursor + int(last_cum[stop_idx])
+    else:
+        last_row_idx = height - 1
+        final_cursor = int(row_cum[-1])
+
+    offsets = [0] * height
+    for r in range(1, last_row_idx + 1):
+        offsets[r] = int(row_cum[r - 1])
+    for r in range(last_row_idx + 1, height):
+        offsets[r] = final_cursor
+    return offsets
+
+
+def build_activity_grid_and_offsets(
+    scheme: str,
+    cover: Image.Image,
+    stego: Image.Image,
+    payload: bytes,
+    grid_size: int = 32,
+) -> tuple[dict[str, object], list[int]]:
+    """Build a GitHub-style `grid_size x grid_size` activity grid and per-row bit offsets.
+
+    Walks the cover/stego/bit-stream once using vectorized row prefixes so even
+    50 KB payloads finish in a few milliseconds while tracking authentic per-cell
+    bit density and exact FOBP counts.
+    """
+    if scheme not in ("scheme1", "scheme2", "scheme3"):
+        raise ValueError(f"Unknown scheme: {scheme}")
+    if grid_size <= 0:
+        raise ValueError(f"grid_size must be positive, got {grid_size}")
+
+    source = np.asarray(cover.convert("RGB"), dtype=np.uint8)
+    _ = stego  # Kept in signature for read-only observer symmetry.
+    height, width, _ = source.shape
+    block_size = max(1, min(height, width) // grid_size) if height > 0 and width > 0 else 1
+    num_cells = grid_size * grid_size
+    pair_width = (width // 2) * 2
+
+    if height == 0 or pair_width == 0:
+        return (
+            {
+                "grid_size": grid_size,
+                "block_size": block_size,
+                "image_width": width,
+                "image_height": height,
+                "levels": [0] * num_cells,
+                "bits_per_cell": [0] * num_cells,
+                "fobp_cells": [],
+                "max_cell_bits": 0,
+                "touched_cells": 0,
+                "total_fobp": 0,
+                "last_touched_row": -1,
+            },
+            [0] * height,
+        )
+
+    packed = pack_message(payload)
+    total_bits = len(packed) * 8
+    packed_pad = packed + b"\x00\x00"
+
+    p0_all = source[:, :pair_width:2, :]
+    p1_all = source[:, 1:pair_width:2, :]
+    num_pairs = pair_width // 2
+
+    row_gy = np.minimum(grid_size - 1, np.arange(height, dtype=np.int64) // block_size)
+    pair_gx = np.minimum(
+        grid_size - 1, (np.arange(num_pairs, dtype=np.int64) * 2) // block_size
+    )
+
+    bits_per_cell_arr = np.zeros(num_cells, dtype=np.int64)
+    fobp_per_cell_arr = np.zeros(num_cells, dtype=np.int64)
+    row_bit_offsets = [0] * height
+    total_fobp = 0
+    last_touched_row = -1
+
+    if scheme == "scheme1":
+        indicators_all = p0_all[:, :, 0] & 0b11
+        is_g = indicators_all == 1
+        is_b = indicators_all == 2
+        active_all = is_g | is_b
+
+        bits_all = np.zeros((height, num_pairs), dtype=np.uint8)
+        if bool(np.any(is_g)):
+            diffs_g = np.abs(
+                p0_all[:, :, 1].astype(np.int16) - p1_all[:, :, 1].astype(np.int16)
+            )
+            bits_all[is_g] = _SCHEME1_G_BITS[diffs_g[is_g]]
+        if bool(np.any(is_b)):
+            diffs_b = np.abs(
+                p0_all[:, :, 2].astype(np.int16) - p1_all[:, :, 2].astype(np.int16)
+            )
+            bits_all[is_b] = _SCHEME1_B_BITS[diffs_b[is_b]]
+
+        row_totals = bits_all.sum(axis=1, dtype=np.int64)
+        row_cum = np.cumsum(row_totals, dtype=np.int64)
+
+        if int(row_cum[-1]) > 0 and total_bits > 0:
+            if int(row_cum[-1]) >= total_bits:
+                last_row_idx = int(np.searchsorted(row_cum, total_bits, side="left"))
+                start_cursor = 0 if last_row_idx == 0 else int(row_cum[last_row_idx - 1])
+                last_row_bits = bits_all[last_row_idx]
+                last_cum = np.cumsum(last_row_bits, dtype=np.int64)
+                stop_idx = int(
+                    np.searchsorted(last_cum, total_bits - start_cursor, side="left")
+                )
+                written_pairs_last = stop_idx + 1
+                final_cursor = start_cursor + int(last_cum[stop_idx])
+            else:
+                last_row_idx = height - 1
+                written_pairs_last = num_pairs
+                final_cursor = int(row_cum[-1])
+
+            for r in range(1, last_row_idx + 1):
+                row_bit_offsets[r] = int(row_cum[r - 1])
+            for r in range(last_row_idx + 1, height):
+                row_bit_offsets[r] = final_cursor
+
+            touched_rows = np.flatnonzero(row_totals[: last_row_idx + 1] > 0)
+            if len(touched_rows) > 0:
+                last_touched_row = int(touched_rows[-1])
+
+            if last_row_idx > 0:
+                cell_ids = (
+                    row_gy[:last_row_idx, None] * grid_size + pair_gx[None, :]
+                ).ravel()
+                bits_per_cell_arr += np.bincount(
+                    cell_ids,
+                    weights=bits_all[:last_row_idx].ravel(),
+                    minlength=num_cells,
+                ).astype(np.int64)
+
+            if written_pairs_last > 0:
+                last_cell_ids = (
+                    row_gy[last_row_idx] * grid_size + pair_gx[:written_pairs_last]
+                )
+                bits_per_cell_arr += np.bincount(
+                    last_cell_ids,
+                    weights=bits_all[last_row_idx, :written_pairs_last],
+                    minlength=num_cells,
+                ).astype(np.int64)
+
+            row_slice = slice(0, last_row_idx + 1)
+            is_g_t = is_g[row_slice]
+            active_t = active_all[row_slice]
+            bits_t = bits_all[row_slice]
+            p0_act = np.where(is_g_t, p0_all[row_slice, :, 1], p0_all[row_slice, :, 2])
+            p1_act = np.where(is_g_t, p1_all[row_slice, :, 1], p1_all[row_slice, :, 2])
+            max_shifts = _MAX_SHIFT_LUT[bits_t]
+            upper_bounds = np.uint8(255) - max_shifts
+            near_t = active_t & (
+                (p0_act < max_shifts)
+                | (p0_act > upper_bounds)
+                | (p1_act < max_shifts)
+                | (p1_act > upper_bounds)
+            )
+            if written_pairs_last < num_pairs:
+                near_t[last_row_idx, written_pairs_last:] = False
+
+            near_coords = np.argwhere(near_t)
+            if len(near_coords) > 0:
+                row_prefix_bits = np.cumsum(bits_t, axis=1, dtype=np.int64)
+                for r_np, p_np in near_coords:
+                    r_int = int(r_np)
+                    p_int = int(p_np)
+                    n_bits = int(bits_t[r_int, p_int])
+                    bit_pos = row_bit_offsets[r_int] + (
+                        0 if p_int == 0 else int(row_prefix_bits[r_int, p_int - 1])
+                    )
+                    val = _read_bits_int(packed_pad, bit_pos, n_bits)
+                    _, _, triggered = embed_pair(
+                        int(p0_act[r_int, p_int]),
+                        int(p1_act[r_int, p_int]),
+                        val,
+                        n_bits,
+                    )
+                    if triggered:
+                        total_fobp += 1
+                        cell_idx = int(row_gy[r_int]) * grid_size + int(pair_gx[p_int])
+                        fobp_per_cell_arr[cell_idx] += 1
+    else:
+        luts = _SCHEME2_LUTS if scheme == "scheme2" else _SCHEME3_LUTS
+        diffs_all = np.abs(p0_all.astype(np.int16) - p1_all.astype(np.int16))
+        bits_all = np.empty_like(p0_all, dtype=np.uint8)
+        for ch, (_, bits_lut) in enumerate(luts):
+            bits_all[:, :, ch] = bits_lut[diffs_all[:, :, ch]]
+
+        bits_2d = bits_all.reshape(height, num_pairs * 3)
+        row_totals = bits_2d.sum(axis=1, dtype=np.int64)
+        row_cum = np.cumsum(row_totals, dtype=np.int64)
+
+        if int(row_cum[-1]) > 0 and total_bits > 0:
+            if int(row_cum[-1]) >= total_bits:
+                last_row_idx = int(np.searchsorted(row_cum, total_bits, side="left"))
+                start_cursor = 0 if last_row_idx == 0 else int(row_cum[last_row_idx - 1])
+                last_row_bits = bits_2d[last_row_idx]
+                last_cum = np.cumsum(last_row_bits, dtype=np.int64)
+                stop_idx = int(
+                    np.searchsorted(last_cum, total_bits - start_cursor, side="left")
+                )
+                written_ops_last = stop_idx + 1
+                final_cursor = start_cursor + int(last_cum[stop_idx])
+            else:
+                last_row_idx = height - 1
+                written_ops_last = num_pairs * 3
+                final_cursor = int(row_cum[-1])
+
+            for r in range(1, last_row_idx + 1):
+                row_bit_offsets[r] = int(row_cum[r - 1])
+            for r in range(last_row_idx + 1, height):
+                row_bit_offsets[r] = final_cursor
+
+            touched_rows = np.flatnonzero(row_totals[: last_row_idx + 1] > 0)
+            if len(touched_rows) > 0:
+                last_touched_row = int(touched_rows[-1])
+
+            if last_row_idx > 0:
+                pair_bits_full = bits_all[:last_row_idx].sum(axis=2, dtype=np.int64)
+                cell_ids = (
+                    row_gy[:last_row_idx, None] * grid_size + pair_gx[None, :]
+                ).ravel()
+                bits_per_cell_arr += np.bincount(
+                    cell_ids,
+                    weights=pair_bits_full.ravel(),
+                    minlength=num_cells,
+                ).astype(np.int64)
+
+            if written_ops_last > 0:
+                last_pair_idxs = np.arange(written_ops_last, dtype=np.int64) // 3
+                last_cell_ids = (
+                    row_gy[last_row_idx] * grid_size + pair_gx[last_pair_idxs]
+                )
+                bits_per_cell_arr += np.bincount(
+                    last_cell_ids,
+                    weights=bits_2d[last_row_idx, :written_ops_last],
+                    minlength=num_cells,
+                ).astype(np.int64)
+
+            row_slice = slice(0, last_row_idx + 1)
+            p0_t = p0_all[row_slice]
+            p1_t = p1_all[row_slice]
+            bits_t = bits_all[row_slice]
+            max_shifts = _MAX_SHIFT_LUT[bits_t]
+            upper_bounds = np.uint8(255) - max_shifts
+            near_t = (
+                (p0_t < max_shifts)
+                | (p0_t > upper_bounds)
+                | (p1_t < max_shifts)
+                | (p1_t > upper_bounds)
+            ).reshape(last_row_idx + 1, num_pairs * 3)
+            if written_ops_last < num_pairs * 3:
+                near_t[last_row_idx, written_ops_last:] = False
+
+            near_coords = np.argwhere(near_t)
+            if len(near_coords) > 0:
+                bits_t_flat = bits_t.reshape(last_row_idx + 1, num_pairs * 3)
+                row_prefix_bits = np.cumsum(bits_t_flat, axis=1, dtype=np.int64)
+                for r_np, k_np in near_coords:
+                    r_int = int(r_np)
+                    k_int = int(k_np)
+                    p_int = k_int // 3
+                    ch = k_int % 3
+                    n_bits = int(bits_t_flat[r_int, k_int])
+                    bit_pos = row_bit_offsets[r_int] + (
+                        0 if k_int == 0 else int(row_prefix_bits[r_int, k_int - 1])
+                    )
+                    val = _read_bits_int(packed_pad, bit_pos, n_bits)
+                    _, _, triggered = embed_pair(
+                        int(p0_t[r_int, p_int, ch]),
+                        int(p1_t[r_int, p_int, ch]),
+                        val,
+                        n_bits,
+                    )
+                    if triggered:
+                        total_fobp += 1
+                        cell_idx = int(row_gy[r_int]) * grid_size + int(pair_gx[p_int])
+                        fobp_per_cell_arr[cell_idx] += 1
+
+    bits_per_cell = [int(v) for v in bits_per_cell_arr.tolist()]
+    max_cell_bits = max(bits_per_cell, default=0)
+    if max_cell_bits > 0:
+        levels = [
+            0 if bits == 0 else int((bits * 4 + max_cell_bits - 1) // max_cell_bits)
+            for bits in bits_per_cell
+        ]
+    else:
+        levels = [0] * num_cells
+
+    fobp_cells = [int(idx) for idx in np.flatnonzero(fobp_per_cell_arr > 0).tolist()]
+    touched_cells = sum(1 for bits in bits_per_cell if bits > 0)
+
+    activity_grid: dict[str, object] = {
+        "grid_size": grid_size,
+        "block_size": block_size,
+        "image_width": width,
+        "image_height": height,
+        "levels": levels,
+        "bits_per_cell": bits_per_cell,
+        "fobp_cells": fobp_cells,
+        "max_cell_bits": max_cell_bits,
+        "touched_cells": touched_cells,
+        "total_fobp": total_fobp,
+        "last_touched_row": last_touched_row,
+    }
+    return activity_grid, row_bit_offsets
+
+
+def inspect_block(
+    scheme: str,
+    cover: Image.Image,
+    stego: Image.Image,
+    payload: bytes,
+    row_start: int,
+    col_start: int,
+    block_size: int = 16,
+    row_bit_offsets: list[int] | None = None,
+    max_steps: int = 16,
+) -> dict[str, object]:
+    """Inspect a single `(row_start, col_start)` block in O(1) using `row_bit_offsets`."""
+    if scheme not in ("scheme1", "scheme2", "scheme3"):
+        raise ValueError(f"Unknown scheme: {scheme}")
+
+    source = np.asarray(cover.convert("RGB"), dtype=np.uint8)
+    target = np.asarray(stego.convert("RGB"), dtype=np.uint8)
+    height, width, _ = source.shape
+    if not (0 <= row_start < height) or not (0 <= col_start < width):
+        raise ValueError(
+            f"Block origin ({row_start}, {col_start}) out of bounds for {width}x{height} image."
+        )
+
+    packed = pack_message(payload)
+    total_bits = len(packed) * 8
+    packed_pad = packed + b"\x00\x00"
+
+    offsets = (
+        row_bit_offsets
+        if row_bit_offsets is not None and len(row_bit_offsets) == height
+        else _compute_row_bit_offsets_only(scheme, source, total_bits)
+    )
+
+    if offsets[row_start] >= total_bits:
+        return {
+            "scheme": scheme,
+            "row_start": row_start,
+            "col_start": col_start,
+            "block_size": block_size,
+            "touched": False,
+            "bits_embedded": 0,
+            "pairs_embedded": 0,
+            "fobp_count": 0,
+            "avg_diff": 0.0,
+            "steps": [],
+            "note": f"Untouched region — payload finished before row {row_start + 1}.",
+        }
+
+    row_end = min(height, row_start + block_size)
+    col_end = min(width, col_start + block_size)
+    pair_width = (width // 2) * 2
+    num_pairs = pair_width // 2
+    start_pair = (col_start + 1) // 2
+    end_pair = min(num_pairs, (col_end + 1) // 2)
+
+    bits_embedded = 0
+    pairs_embedded = 0
+    fobp_count = 0
+    diff_sum = 0
+    # Store lightweight records so we only materialize full _step dicts for chosen steps.
+    records: list[tuple[int, int, int, tuple[int, int], int, RangeEntry, int, int, bool, int | None]] = []
+    fobp_indices: list[int] = []
+
+    if scheme == "scheme1":
+        for row in range(row_start, row_end):
+            cursor = offsets[row]
+            if cursor >= total_bits:
+                break
+
+            if start_pair > 0:
+                prefix_p0 = source[row, : start_pair * 2 : 2, :]
+                prefix_p1 = source[row, 1 : start_pair * 2 : 2, :]
+                prefix_ind = prefix_p0[:, 0] & 0b11
+                g_mask = prefix_ind == 1
+                b_mask = prefix_ind == 2
+                prefix_bits = 0
+                if bool(np.any(g_mask)):
+                    dg = np.abs(
+                        prefix_p0[g_mask, 1].astype(np.int16)
+                        - prefix_p1[g_mask, 1].astype(np.int16)
+                    )
+                    prefix_bits += int(_SCHEME1_G_BITS[dg].sum(dtype=np.int64))
+                if bool(np.any(b_mask)):
+                    db = np.abs(
+                        prefix_p0[b_mask, 2].astype(np.int16)
+                        - prefix_p1[b_mask, 2].astype(np.int16)
+                    )
+                    prefix_bits += int(_SCHEME1_B_BITS[db].sum(dtype=np.int64))
+                cursor += prefix_bits
+                if cursor >= total_bits:
+                    break
+
+            for pair_idx in range(start_pair, end_pair):
+                if cursor >= total_bits:
+                    break
+                col = pair_idx * 2
+                indicator = int(source[row, col, 0]) & 0b11
+                if indicator not in (1, 2):
+                    continue
+                ch = indicator
+                b0 = int(source[row, col, ch])
+                b1 = int(source[row, col + 1, ch])
+                diff = abs(b0 - b1)
+                entry = (
+                    _SCHEME1_G_ENTRIES[diff] if ch == 1 else _SCHEME1_B_ENTRIES[diff]
+                )
+                val = _read_bits_int(packed_pad, cursor, entry.bits)
+                max_shift = int(_MAX_SHIFT_LUT[entry.bits])
+                if (
+                    b0 < max_shift
+                    or b0 > 255 - max_shift
+                    or b1 < max_shift
+                    or b1 > 255 - max_shift
+                ):
+                    _, _, fobp_triggered = embed_pair(b0, b1, val, entry.bits)
+                else:
+                    fobp_triggered = False
+
+                if fobp_triggered:
+                    fobp_count += 1
+                    fobp_indices.append(pairs_embedded)
+
+                records.append(
+                    (
+                        row,
+                        col,
+                        ch,
+                        (b0, b1),
+                        diff,
+                        entry,
+                        cursor,
+                        val,
+                        fobp_triggered,
+                        indicator,
+                    )
+                )
+                bits_embedded += entry.bits
+                pairs_embedded += 1
+                diff_sum += diff
+                cursor += entry.bits
+    else:
+        luts = _SCHEME2_LUTS if scheme == "scheme2" else _SCHEME3_LUTS
+        entries_by_ch = tuple(entries for entries, _ in luts)
+        bits_luts = tuple(bits_lut for _, bits_lut in luts)
+
+        for row in range(row_start, row_end):
+            cursor = offsets[row]
+            if cursor >= total_bits:
+                break
+
+            if start_pair > 0:
+                prefix_p0 = source[row, : start_pair * 2 : 2, :]
+                prefix_p1 = source[row, 1 : start_pair * 2 : 2, :]
+                prefix_diffs = np.abs(
+                    prefix_p0.astype(np.int16) - prefix_p1.astype(np.int16)
+                )
+                prefix_bits = 0
+                for ch in range(3):
+                    prefix_bits += int(
+                        bits_luts[ch][prefix_diffs[:, ch]].sum(dtype=np.int64)
+                    )
+                cursor += prefix_bits
+                if cursor >= total_bits:
+                    break
+
+            for pair_idx in range(start_pair, end_pair):
+                if cursor >= total_bits:
+                    break
+                col = pair_idx * 2
+                for ch in range(3):
+                    if cursor >= total_bits:
+                        break
+                    b0 = int(source[row, col, ch])
+                    b1 = int(source[row, col + 1, ch])
+                    diff = abs(b0 - b1)
+                    entry = entries_by_ch[ch][diff]
+                    val = _read_bits_int(packed_pad, cursor, entry.bits)
+                    max_shift = int(_MAX_SHIFT_LUT[entry.bits])
+                    if (
+                        b0 < max_shift
+                        or b0 > 255 - max_shift
+                        or b1 < max_shift
+                        or b1 > 255 - max_shift
+                    ):
+                        _, _, fobp_triggered = embed_pair(b0, b1, val, entry.bits)
+                    else:
+                        fobp_triggered = False
+
+                    if fobp_triggered:
+                        fobp_count += 1
+                        fobp_indices.append(pairs_embedded)
+
+                    records.append(
+                        (
+                            row,
+                            col,
+                            ch,
+                            (b0, b1),
+                            diff,
+                            entry,
+                            cursor,
+                            val,
+                            fobp_triggered,
+                            None,
+                        )
+                    )
+                    bits_embedded += entry.bits
+                    pairs_embedded += 1
+                    diff_sum += diff
+                    cursor += entry.bits
+
+    if pairs_embedded == 0:
+        return {
+            "scheme": scheme,
+            "row_start": row_start,
+            "col_start": col_start,
+            "block_size": block_size,
+            "touched": False,
+            "bits_embedded": 0,
+            "pairs_embedded": 0,
+            "fobp_count": 0,
+            "avg_diff": 0.0,
+            "steps": [],
+            "note": "Untouched region — no payload bits embedded in this block.",
+        }
+
+    chosen = _pick_block_step_indices(pairs_embedded, fobp_indices, max_steps)
+    steps: list[dict[str, object]] = []
+    for idx in chosen:
+        row, col, ch, before, _, entry, _, val, fobp_triggered, indicator = records[idx]
+        after = (int(target[row, col, ch]), int(target[row, col + 1, ch]))
+        word = format(val, f"0{entry.bits}b")
+        steps.append(
+            _step(
+                row=row,
+                col=col,
+                channel=CHANNEL_NAMES[ch],
+                before=before,
+                after=after,
+                rgb_before=_rgb_pair(source, row, col),
+                rgb_after=_rgb_pair(target, row, col),
+                low=entry.low,
+                high=entry.high,
+                bits=entry.bits,
+                payload_bits=word,
+                payload_value=val,
+                fobp_triggered=fobp_triggered,
+                indicator=indicator,
+            )
+        )
+
+    return {
+        "scheme": scheme,
+        "row_start": row_start,
+        "col_start": col_start,
+        "block_size": block_size,
+        "touched": True,
+        "bits_embedded": bits_embedded,
+        "pairs_embedded": pairs_embedded,
+        "fobp_count": fobp_count,
+        "avg_diff": round(diff_sum / pairs_embedded, 2),
+        "steps": steps,
+        "note": None,
+    }
