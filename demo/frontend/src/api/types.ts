@@ -180,6 +180,15 @@ export interface ExtractResponse {
   candidates: ExtractionCandidate[];
 }
 
+export interface MicroGrid {
+  rows: number;
+  cols: number;
+  rgb_after: [number, number, number][];
+  pair_bits: number[];
+  pair_fobp: boolean[];
+  max_pair_bits: number;
+}
+
 export interface InspectRequest {
   motif: string;
   filename: string;
@@ -188,6 +197,7 @@ export interface InspectRequest {
   row: number;
   col: number;
   block_size?: number;
+  exact_pair?: boolean;
 }
 
 export interface InspectResponse {
@@ -202,4 +212,5 @@ export interface InspectResponse {
   avg_diff: number;
   steps: CalculationStep[];
   note: string | null;
+  micro_grid?: MicroGrid | null;
 }

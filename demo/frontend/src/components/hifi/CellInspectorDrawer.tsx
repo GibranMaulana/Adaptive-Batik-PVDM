@@ -5,6 +5,7 @@ import { AlertCircle, ArrowRight, Loader2, X } from 'lucide-react';
 import { inspectBlock } from '../../api/client';
 import type { CalculationStep, InspectResponse, SchemeName } from '../../api/types';
 import { ALL_SCHEMES } from '../../utils/payload';
+import { MicroPixelGrid } from './MicroPixelGrid';
 import type { SelectedActivityCell } from './PixelActivityGrid';
 
 gsap.registerPlugin(useGSAP);
@@ -159,8 +160,29 @@ export function CellInspectorDrawer({
 }: CellInspectorDrawerProps) {
   const drawerRef = useRef<HTMLElement | null>(null);
 
-  const requestKey = `${motif}|${filename}|${message}|${selectedCell.scheme}|${selectedCell.gx}|${selectedCell.gy}|${selectedCell.blockSize}`;
+  const blockContextKey = `${motif}|${filename}|${message}|${selectedCell.gx}|${selectedCell.gy}|${selectedCell.blockSize}`;
+  const requestKey = `${blockContextKey}|${selectedCell.scheme}`;
   const [inspectState, setInspectState] = useState<{
+    key: string;
+    data: InspectResponse | null;
+    error: string | null;
+  }>({ key: '', data: null, error: null });
+
+  const [selectedPairState, setSelectedPairState] = useState<{
+    blockKey: string;
+    row: number;
+    col: number;
+  } | null>(null);
+
+  const selectedPair =
+    selectedPairState && selectedPairState.blockKey === blockContextKey
+      ? { row: selectedPairState.row, col: selectedPairState.col }
+      : null;
+
+  const pairRequestKey = selectedPair
+    ? `${requestKey}|${selectedPair.row}|${selectedPair.col}`
+    : null;
+  const [pairInspectState, setPairInspectState] = useState<{
     key: string;
     data: InspectResponse | null;
     error: string | null;
@@ -245,14 +267,203 @@ export function CellInspectorDrawer({
     selectedCell.blockSize,
   ]);
 
+  const selectedPairRow = selectedPair?.row ?? null;
+  const selectedPairCol = selectedPair?.col ?? null;
+
+  useEffect(() => {
+    if (pairRequestKey === null || selectedPairRow === null || selectedPairCol === null) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    inspectBlock(
+      {
+        motif,
+        filename,
+        message,
+        scheme: selectedCell.scheme,
+        row: selectedPairRow,
+        col: selectedPairCol,
+        block_size: 2,
+        exact_pair: true,
+      },
+      controller.signal,
+    )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setPairInspectState({ key: pairRequestKey, data: res, error: null });
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setPairInspectState({
+          key: pairRequestKey,
+          data: null,
+          error: err instanceof Error ? err.message : 'Unable to inspect selected pixel pair.',
+        });
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    pairRequestKey,
+    motif,
+    filename,
+    message,
+    selectedCell.scheme,
+    selectedPairRow,
+    selectedPairCol,
+  ]);
+
   const isCurrent = inspectState.key === requestKey;
   const loading = !isCurrent;
   const activeData = isCurrent ? inspectState.data : null;
   const error = isCurrent ? inspectState.error : null;
 
+  const isPairCurrent = pairRequestKey !== null && pairInspectState.key === pairRequestKey;
+  const pairLoading = pairRequestKey !== null && !isPairCurrent;
+  const pairData = isPairCurrent ? pairInspectState.data : null;
+  const pairError = isPairCurrent ? pairInspectState.error : null;
+
   const rowStart = activeData?.row_start ?? selectedCell.gy * selectedCell.blockSize;
   const colStart = activeData?.col_start ?? selectedCell.gx * selectedCell.blockSize;
   const blockSize = activeData?.block_size ?? selectedCell.blockSize;
+
+  const renderBlockSummaryPanel = (data: InspectResponse, hasLeftColumn: boolean) => {
+    const gridColsClass = hasLeftColumn
+      ? 'grid-cols-1 gap-2.5 xl:grid-cols-2'
+      : 'grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3';
+
+    if (!data.touched) {
+      return (
+        <div className="rounded-lg border border-[#E4DFD3] bg-[#FDFCF9] px-4 py-5 text-center">
+          <p className="text-xs font-medium text-[#111110]">
+            {data.note ?? 'Untouched region — no payload bits were embedded in this block.'}
+          </p>
+          <p className="mt-1 text-[11px] text-[#6B665C] tabular-nums">
+            Try switching to another scheme above or clicking an active colored block.
+          </p>
+        </div>
+      );
+    }
+
+    return (
+      <>
+        {data.note && (
+          <p className="mb-2.5 text-[11px] text-[#6B665C] tabular-nums">{data.note}</p>
+        )}
+        {data.steps.length > 0 ? (
+          <div className="max-h-[420px] overflow-y-auto pr-1 gallery-scroll">
+            <div className={`grid ${gridColsClass}`}>
+              {data.steps.map((step, idx) => (
+                <InspectStepCard
+                  key={`${data.scheme}-${step.row}-${step.columns[0]}-${step.channel}-${idx}`}
+                  step={step}
+                />
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-lg border border-[#E4DFD3] bg-[#FDFCF9] px-4 py-4 text-center text-xs text-[#6B665C]">
+            No individual pixel-pair calculations recorded for this block.
+          </div>
+        )}
+      </>
+    );
+  };
+
+  const renderExactPairPanel = (pair: { row: number; col: number }) => (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E4DFD3] bg-[#FDFCF9] px-3 py-2 tabular-nums">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-[#9A6B2F]/35 bg-[#9A6B2F]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#9A6B2F]">
+            Exact Pair (Row {pair.row + 1}, Col {pair.col + 1}–{pair.col + 2})
+          </span>
+          {pairData && (
+            <>
+              <span className="rounded-full border border-[#E4DFD3] bg-[#F6F4EF] px-2 py-0.5 text-[10px] font-medium text-[#111110]">
+                {pairData.bits_embedded.toLocaleString()} bits
+              </span>
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                  pairData.fobp_count > 0
+                    ? 'border-[#B45309]/35 bg-[#B45309]/10 text-[#B45309]'
+                    : 'border-[#E4DFD3] bg-[#F6F4EF] text-[#6B665C]'
+                }`}
+              >
+                FOBP {pairData.fobp_count.toLocaleString()}
+              </span>
+            </>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setSelectedPairState(null)}
+          className="rounded-full border border-[#E4DFD3] bg-[#F6F4EF] px-2.5 py-1 text-[11px] font-medium text-[#111110] transition-colors hover:border-[#111110]"
+        >
+          ← All block pairs
+        </button>
+      </div>
+
+      {pairLoading && (
+        <div className="space-y-2.5" aria-busy="true" aria-label="Loading exact pixel-pair trace">
+          <div className="flex items-center gap-2 text-xs text-[#6B665C]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#9A6B2F]" />
+            <span className="tabular-nums">
+              Inspecting exact R/G/B calculations for Row {pair.row + 1}, Col {pair.col + 1}–
+              {pair.col + 2}…
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-2">
+            {[0, 1].map((idx) => (
+              <div
+                key={idx}
+                className="h-28 rounded-lg border border-[#E4DFD3] bg-[#FDFCF9] p-3 motion-safe:animate-pulse"
+              >
+                <div className="h-3 w-1/2 rounded bg-[#ECE8DE]" />
+                <div className="mt-3 h-9 rounded bg-[#F6F4EF]" />
+                <div className="mt-2 h-3 w-2/3 rounded bg-[#ECE8DE]" />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!pairLoading && pairError && (
+        <div className="flex items-center gap-2 rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-3 text-xs text-rose-900">
+          <AlertCircle className="h-4 w-4 shrink-0 text-rose-700" />
+          <span>{pairError}</span>
+        </div>
+      )}
+
+      {!pairLoading && !pairError && pairData && (!pairData.touched || pairData.steps.length === 0) && (
+        <div className="rounded-lg border border-[#E4DFD3] bg-[#FDFCF9] px-4 py-5 text-center">
+          <p className="text-xs font-medium text-[#111110]">
+            {pairData.note ?? 'No payload bits were embedded in this pixel pair.'}
+          </p>
+          <p className="mt-1 text-[11px] text-[#6B665C] tabular-nums">
+            Click another highlighted pair in the 16×16 patch or switch schemes above to compare.
+          </p>
+        </div>
+      )}
+
+      {!pairLoading && !pairError && pairData && pairData.touched && pairData.steps.length > 0 && (
+        <div className="max-h-[380px] overflow-y-auto pr-1 gallery-scroll">
+          <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-2">
+            {pairData.steps.map((step, idx) => (
+              <InspectStepCard
+                key={`${pairData.scheme}-${step.row}-${step.columns[0]}-${step.channel}-${idx}`}
+                step={step}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <section
@@ -375,39 +586,28 @@ export function CellInspectorDrawer({
           </div>
         )}
 
-        {!loading && !error && activeData && !activeData.touched && (
-          <div className="rounded-lg border border-[#E4DFD3] bg-[#FDFCF9] px-4 py-5 text-center">
-            <p className="text-xs font-medium text-[#111110]">
-              {activeData.note ?? 'Untouched region — no payload bits were embedded in this block.'}
-            </p>
-            <p className="mt-1 text-[11px] text-[#6B665C] tabular-nums">
-              Try switching to another scheme above or clicking an active colored block.
-            </p>
-          </div>
-        )}
-
-        {!loading && !error && activeData && activeData.touched && (
-          <>
-            {activeData.note && (
-              <p className="mb-2.5 text-[11px] text-[#6B665C] tabular-nums">{activeData.note}</p>
-            )}
-            {activeData.steps.length > 0 ? (
-              <div className="max-h-[420px] overflow-y-auto pr-1 gallery-scroll">
-                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
-                  {activeData.steps.map((step, idx) => (
-                    <InspectStepCard
-                      key={`${activeData.scheme}-${step.row}-${step.columns[0]}-${step.channel}-${idx}`}
-                      step={step}
-                    />
-                  ))}
-                </div>
+        {!loading && !error && activeData && (
+          activeData.micro_grid ? (
+            <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[280px_1fr]">
+              <MicroPixelGrid
+                microGrid={activeData.micro_grid}
+                scheme={selectedCell.scheme}
+                rowStart={rowStart}
+                colStart={colStart}
+                selectedPair={selectedPair}
+                onSelectPair={(pairRow, pairCol) =>
+                  setSelectedPairState({ blockKey: blockContextKey, row: pairRow, col: pairCol })
+                }
+              />
+              <div className="min-w-0">
+                {selectedPair
+                  ? renderExactPairPanel(selectedPair)
+                  : renderBlockSummaryPanel(activeData, true)}
               </div>
-            ) : (
-              <div className="rounded-lg border border-[#E4DFD3] bg-[#FDFCF9] px-4 py-4 text-center text-xs text-[#6B665C]">
-                No individual pixel-pair calculations recorded for this block.
-              </div>
-            )}
-          </>
+            </div>
+          ) : (
+            renderBlockSummaryPanel(activeData, false)
+          )
         )}
       </div>
     </section>
