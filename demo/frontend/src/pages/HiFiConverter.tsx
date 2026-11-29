@@ -13,7 +13,6 @@ import type {
   SchemeLiveState,
   SchemeName,
 } from '../api/types';
-import { CellInspectorDrawer } from '../components/hifi/CellInspectorDrawer';
 import {
   FourImageComparison,
   type ComparisonViewMode,
@@ -856,6 +855,10 @@ export function HiFiConverter({ onNavigate }: HiFiConverterProps) {
     setActiveMode('extract');
   };
 
+  const handleClearGridCell = useCallback(() => {
+    setSelectedGridCell(null);
+  }, [setSelectedGridCell]);
+
   return (
     <div className="min-h-dvh bg-[#F6F4EF] text-[#111110]">
       <header className="sticky top-0 z-30 h-14 border-b border-[#E4DFD3] bg-[#FDFCF9]/90 backdrop-blur-md">
@@ -1115,7 +1118,7 @@ export function HiFiConverter({ onNavigate }: HiFiConverterProps) {
                 </span>
                 <span className="hidden text-[11px] sm:inline">
                   {bottomViewMode === 'grid'
-                    ? '· Click any 16×16 block square to inspect pixel-pair math'
+                    ? '· Click any 16×16 block square to zoom in-place & inspect pixel-pair math'
                     : '· Uncapped live embedding ledger'}
                 </span>
               </div>
@@ -1157,38 +1160,27 @@ export function HiFiConverter({ onNavigate }: HiFiConverterProps) {
             </div>
 
             {bottomViewMode === 'grid' ? (
-              <>
-                <PixelActivityGrid
-                  key={`grid-${embedRunId}`}
-                  schemes={schemeStates}
-                  selectedCell={selectedGridCell}
-                  onSelectCell={(cell) =>
-                    setSelectedGridCell((prev) =>
-                      prev &&
-                      prev.scheme === cell.scheme &&
-                      prev.gx === cell.gx &&
-                      prev.gy === cell.gy
-                        ? null
-                        : cell,
-                    )
-                  }
-                />
-
-                {selectedGridCell && (
-                  <CellInspectorDrawer
-                    motif={activeRunMeta.motif}
-                    filename={activeRunMeta.filename}
-                    message={activeRunMeta.message}
-                    selectedCell={selectedGridCell}
-                    onChangeScheme={(nextScheme) =>
-                      setSelectedGridCell((prev) =>
-                        prev ? { ...prev, scheme: nextScheme } : prev,
-                      )
-                    }
-                    onClose={() => setSelectedGridCell(null)}
-                  />
-                )}
-              </>
+              <PixelActivityGrid
+                key={`grid-${embedRunId}`}
+                schemes={schemeStates}
+                runMeta={{
+                  motif: activeRunMeta.motif,
+                  filename: activeRunMeta.filename,
+                  message: activeRunMeta.message,
+                }}
+                selectedCell={selectedGridCell}
+                onSelectCell={(cell) =>
+                  setSelectedGridCell((prev) =>
+                    prev &&
+                    prev.scheme === cell.scheme &&
+                    prev.gx === cell.gx &&
+                    prev.gy === cell.gy
+                      ? null
+                      : cell,
+                  )
+                }
+                onClearSelection={handleClearGridCell}
+              />
             ) : (
               <section
                 aria-label="Per-scheme calculation logs"

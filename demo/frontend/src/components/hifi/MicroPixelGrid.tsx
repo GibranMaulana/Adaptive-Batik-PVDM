@@ -10,6 +10,9 @@ interface MicroPixelGridProps {
   colStart: number;
   selectedPair: { row: number; col: number } | null;
   onSelectPair: (row: number, col: number) => void;
+  embedded?: boolean;
+  mode?: MicroGridMode;
+  onModeChange?: (mode: MicroGridMode) => void;
 }
 
 const BIT_DENSITY_RAMPS: Record<
@@ -37,9 +40,20 @@ export function MicroPixelGrid({
   colStart,
   selectedPair,
   onSelectPair,
+  embedded = false,
+  mode: controlledMode,
+  onModeChange,
 }: MicroPixelGridProps) {
-  const [mode, setMode] = useState<MicroGridMode>('true-color');
+  const [internalMode, setInternalMode] = useState<MicroGridMode>('true-color');
   const [hoveredPairIdx, setHoveredPairIdx] = useState<number | null>(null);
+
+  const mode = controlledMode ?? internalMode;
+  const setMode = (nextMode: MicroGridMode) => {
+    if (controlledMode === undefined) {
+      setInternalMode(nextMode);
+    }
+    onModeChange?.(nextMode);
+  };
 
   const rows = microGrid.rows;
   const cols = microGrid.cols;
@@ -65,6 +79,158 @@ export function MicroPixelGrid({
   const selectedBits = selectedPairIdx !== null ? (microGrid.pair_bits[selectedPairIdx] ?? 0) : 0;
   const selectedFobp = selectedPairIdx !== null && microGrid.pair_fobp[selectedPairIdx] === true;
 
+  const modeToggle = (
+    <div
+      className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[#E4DFD3] bg-[#F6F4EF] p-0.5"
+      role="group"
+      aria-label="Micro-grid color mode"
+    >
+      <button
+        type="button"
+        onClick={() => setMode('true-color')}
+        aria-pressed={mode === 'true-color'}
+        className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors ${
+          mode === 'true-color'
+            ? 'bg-[#111110] text-[#FDFCF9]'
+            : 'text-[#6B665C] hover:text-[#111110]'
+        }`}
+      >
+        True Color
+      </button>
+      <button
+        type="button"
+        onClick={() => setMode('bit-density')}
+        aria-pressed={mode === 'bit-density'}
+        className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors ${
+          mode === 'bit-density'
+            ? 'bg-[#111110] text-[#FDFCF9]'
+            : 'text-[#6B665C] hover:text-[#111110]'
+        }`}
+      >
+        Bit Density
+      </button>
+    </div>
+  );
+
+  const pixelGrid = (
+    <div
+      role="grid"
+      aria-label={`${rows} by ${cols} zoomed pixel patch`}
+      className={`grid gap-0 overflow-hidden rounded-xs ${rows > cols ? 'h-full' : 'w-full'}`}
+      style={{
+        gridTemplateColumns: `repeat(${pairsPerRow}, minmax(0, 1fr))`,
+        aspectRatio: `${cols} / ${rows}`,
+      }}
+    >
+      {Array.from({ length: totalPairs }, (_, pairIdx) => {
+        const r = Math.floor(pairIdx / pairsPerRow);
+        const pairCol = pairIdx % pairsPerRow;
+        const c0 = pairCol * 2;
+        const c1 = c0 + 1;
+
+        const pairRow = rowStart + r;
+        const pairColStart = colStart + c0;
+
+        const leftRgb: [number, number, number] = microGrid.rgb_after[r * cols + c0] ?? [
+          236, 232, 222,
+        ];
+        const rightRgb: [number, number, number] = microGrid.rgb_after[r * cols + c1] ?? [
+          236, 232, 222,
+        ];
+
+        const bits = microGrid.pair_bits[pairIdx] ?? 0;
+        const hasFobp = microGrid.pair_fobp[pairIdx] === true;
+        const densityColor = ramp[getDensityLevel(bits, microGrid.max_pair_bits)];
+
+        const isHovered = hoveredPairIdx === pairIdx;
+        const isSelected =
+          selectedPair !== null &&
+          selectedPair.row === pairRow &&
+          selectedPair.col === pairColStart;
+
+        return (
+          <button
+            key={pairIdx}
+            type="button"
+            onMouseEnter={() => setHoveredPairIdx(pairIdx)}
+            onFocus={() => setHoveredPairIdx(pairIdx)}
+            onClick={() => onSelectPair(pairRow, pairColStart)}
+            aria-pressed={isSelected}
+            aria-label={`Row ${pairRow + 1}, Col ${pairColStart + 1}–${pairColStart + 2}, ${bits} bits${hasFobp ? ', FOBP' : ''}`}
+            className={`relative grid w-full cursor-pointer grid-cols-2 focus:outline-none ${
+              isSelected
+                ? 'z-30 ring-2 ring-[#111110] shadow-[0_0_0_1px_#FDFCF9]'
+                : isHovered
+                  ? 'z-20 ring-2 ring-[#FDFCF9] shadow-[0_0_0_1px_#111110]'
+                  : hasFobp
+                    ? 'z-10 ring-1 ring-inset ring-[#B45309]'
+                    : mode === 'bit-density'
+                      ? 'ring-1 ring-inset ring-[#FDFCF9]/55'
+                      : ''
+            }`}
+          >
+            <span
+              className="aspect-square w-full"
+              style={{
+                backgroundColor: mode === 'true-color' ? formatRgbCss(leftRgb) : densityColor,
+              }}
+            />
+            <span
+              className="aspect-square w-full"
+              style={{
+                backgroundColor: mode === 'true-color' ? formatRgbCss(rightRgb) : densityColor,
+              }}
+            />
+            {hasFobp && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-[1px] right-[1px] h-1.5 w-1.5 rounded-full bg-[#B45309] ring-1 ring-[#FDFCF9]"
+              />
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  if (embedded) {
+    return (
+      <div>
+        {/* Exact square container matching the 32x32 matrix */}
+        <div
+          onMouseLeave={() => setHoveredPairIdx(null)}
+          className="flex aspect-square w-full items-center justify-center rounded-lg border border-[#E4DFD3] bg-[#F6F4EF]/85 p-2"
+        >
+          {pixelGrid}
+        </div>
+
+        {/* Single-line Pair Readout + Mode Toggle (matches 32x32 readout row height) */}
+        <div className="mt-2.5 flex min-h-[24px] items-center justify-between gap-2 text-[11px] tabular-nums">
+          <div className="min-w-0 flex-1">
+            {hoveredPairIdx !== null ? (
+              <p className="truncate font-medium text-[#111110]">
+                R{rowStart + hoveredR + 1}, C{colStart + hoveredC0 + 1}–{colStart + hoveredC0 + 2}{' '}
+                · {hoveredBits} b ·{' '}
+                <span className={hoveredFobp ? 'font-semibold text-[#B45309]' : 'text-[#9A6B2F]'}>
+                  {hoveredFobp ? 'FOBP' : 'Inspect'}
+                </span>
+              </p>
+            ) : selectedPair !== null ? (
+              <p className="truncate font-medium text-[#111110]">
+                R{selectedPair.row + 1}, C{selectedPair.col + 1}–{selectedPair.col + 2} ·{' '}
+                {selectedBits} b
+                {selectedFobp && <span className="ml-1 font-semibold text-[#B45309]">· FOBP</span>}
+              </p>
+            ) : (
+              <p className="truncate text-[#6B665C]">Click any pair for R/G/B math</p>
+            )}
+          </div>
+          {modeToggle}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="rounded-lg border border-[#E4DFD3] bg-[#FDFCF9] p-3">
       {/* Header & Mode Toggle */}
@@ -72,37 +238,7 @@ export function MicroPixelGrid({
         <span className="text-[11px] font-semibold tracking-tight text-[#111110] tabular-nums">
           {rows}×{cols} Pixel Patch
         </span>
-
-        <div
-          className="inline-flex items-center gap-0.5 rounded-full border border-[#E4DFD3] bg-[#F6F4EF] p-0.5"
-          role="group"
-          aria-label="Micro-grid color mode"
-        >
-          <button
-            type="button"
-            onClick={() => setMode('true-color')}
-            aria-pressed={mode === 'true-color'}
-            className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors ${
-              mode === 'true-color'
-                ? 'bg-[#111110] text-[#FDFCF9]'
-                : 'text-[#6B665C] hover:text-[#111110]'
-            }`}
-          >
-            True Color
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('bit-density')}
-            aria-pressed={mode === 'bit-density'}
-            className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors ${
-              mode === 'bit-density'
-                ? 'bg-[#111110] text-[#FDFCF9]'
-                : 'text-[#6B665C] hover:text-[#111110]'
-            }`}
-          >
-            Bit Density
-          </button>
-        </div>
+        {modeToggle}
       </div>
 
       {/* 16x16 Pixel Grid grouped by horizontal (col, col + 1) pairs */}
@@ -110,84 +246,7 @@ export function MicroPixelGrid({
         onMouseLeave={() => setHoveredPairIdx(null)}
         className="mt-2.5 overflow-hidden rounded-md border border-[#E4DFD3] bg-[#F6F4EF] p-1"
       >
-        <div
-          role="grid"
-          aria-label={`${rows} by ${cols} zoomed pixel patch`}
-          className="grid w-full gap-0"
-          style={{
-            gridTemplateColumns: `repeat(${pairsPerRow}, minmax(0, 1fr))`,
-            aspectRatio: `${cols} / ${rows}`,
-          }}
-        >
-          {Array.from({ length: totalPairs }, (_, pairIdx) => {
-            const r = Math.floor(pairIdx / pairsPerRow);
-            const pairCol = pairIdx % pairsPerRow;
-            const c0 = pairCol * 2;
-            const c1 = c0 + 1;
-
-            const pairRow = rowStart + r;
-            const pairColStart = colStart + c0;
-
-            const leftRgb: [number, number, number] = microGrid.rgb_after[r * cols + c0] ?? [
-              236, 232, 222,
-            ];
-            const rightRgb: [number, number, number] = microGrid.rgb_after[r * cols + c1] ?? [
-              236, 232, 222,
-            ];
-
-            const bits = microGrid.pair_bits[pairIdx] ?? 0;
-            const hasFobp = microGrid.pair_fobp[pairIdx] === true;
-            const densityColor = ramp[getDensityLevel(bits, microGrid.max_pair_bits)];
-
-            const isHovered = hoveredPairIdx === pairIdx;
-            const isSelected =
-              selectedPair !== null &&
-              selectedPair.row === pairRow &&
-              selectedPair.col === pairColStart;
-
-            return (
-              <button
-                key={pairIdx}
-                type="button"
-                onMouseEnter={() => setHoveredPairIdx(pairIdx)}
-                onFocus={() => setHoveredPairIdx(pairIdx)}
-                onClick={() => onSelectPair(pairRow, pairColStart)}
-                aria-pressed={isSelected}
-                aria-label={`Row ${pairRow + 1}, Col ${pairColStart + 1}–${pairColStart + 2}, ${bits} bits${hasFobp ? ', FOBP' : ''}`}
-                className={`relative grid w-full cursor-pointer grid-cols-2 focus:outline-none ${
-                  isSelected
-                    ? 'z-30 ring-2 ring-[#111110] shadow-[0_0_0_1px_#FDFCF9]'
-                    : isHovered
-                      ? 'z-20 ring-2 ring-[#FDFCF9] shadow-[0_0_0_1px_#111110]'
-                      : hasFobp
-                        ? 'z-10 ring-1 ring-inset ring-[#B45309]'
-                        : mode === 'bit-density'
-                          ? 'ring-1 ring-inset ring-[#FDFCF9]/55'
-                          : ''
-                }`}
-              >
-                <span
-                  className="aspect-square w-full"
-                  style={{
-                    backgroundColor: mode === 'true-color' ? formatRgbCss(leftRgb) : densityColor,
-                  }}
-                />
-                <span
-                  className="aspect-square w-full"
-                  style={{
-                    backgroundColor: mode === 'true-color' ? formatRgbCss(rightRgb) : densityColor,
-                  }}
-                />
-                {hasFobp && (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-[1px] right-[1px] h-1.5 w-1.5 rounded-full bg-[#B45309] ring-1 ring-[#FDFCF9]"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
+        {pixelGrid}
       </div>
 
       {/* Live Hover / Selected Pair Readout */}
