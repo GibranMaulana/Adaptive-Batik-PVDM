@@ -41,34 +41,19 @@
 .batik-guide .pixel-pair { display: flex; flex-wrap: wrap; gap: .75rem; }
 .batik-guide .pixel-pair span { border: 1px solid var(--color-hairline); padding: .65rem; background: var(--color-ivory); }
 .batik-guide .pixel-pair i { display: block; height: 2rem; margin-bottom: .35rem; }
-.kw-panel { background: var(--color-ivory); border: 1px solid var(--color-hairline); border-radius: .65rem; overflow: hidden; }
-.kw-specimen { display: grid; grid-template-columns: minmax(7rem, 32%) 1fr; gap: 1.2rem; padding: 1.2rem; background: #ede7da; align-items: center; }
-.kw-specimen img { width: 100%; aspect-ratio: 1; object-fit: cover; }
-.kw-panel h3 { margin: 0 0 .5rem; }
-.kw-panel p { margin: .6rem 0 1rem; }
-.kw-panel button { min-height: 44px; padding: .4rem .7rem; cursor: pointer; border: 1px solid #a59682; border-radius: .3rem; background: var(--color-ivory); }
-.kw-panel button:focus-visible { outline: 3px solid #88530e; outline-offset: 2px; }
-.kw-panel button[aria-pressed=true] { background: #543d23; color: white; }
-.kw-strip { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .35rem; }
-.kw-strip button { font-size: .8rem; padding: .2rem; }
-.kw-strip span, .kw-colors { display: flex; }
-.kw-strip i, .kw-colors i { flex: 1; height: 2.5rem; }
-.kw-work { padding: clamp(1rem, 3vw, 2rem); }
-.kw-options, .kw-bits { display: flex; flex-wrap: wrap; gap: .4rem; }
-.kw-bits { margin-bottom: 1.5rem; }
-.kw-bits button { font: 1.6rem/1.2 ui-monospace, monospace; }
-.kw-bits small, .kw-readouts span { display: block; font: .78rem/1.6 var(--font-sans); }
-.kw-readouts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; font-variant-numeric: tabular-nums; }
-.kw-readouts strong { font-size: clamp(1rem,3vw,1.5rem); }
-.kw-meter { height: .4rem; background: #e5dfd2; margin: .5rem 0; }
-.kw-meter i { display: block; height: 100%; background: #815a2b; }
-.kw-recovery { border-block: 1px solid var(--color-hairline); padding: 1rem 0; margin: 1rem 0; }
-.kw-recovery strong { font: 2rem/1.1 ui-monospace, monospace; letter-spacing: .14em; }
-@media (prefers-reduced-motion:no-preference) {
-  .kw-meter i { transition: width .32s ease-out; }
-  .kw-colors i { transition: background-color .32s ease-out; }
-}
-@media (max-width: 650px) {
-  .kw-specimen { grid-template-columns: 1fr; }
-  .kw-specimen img { aspect-ratio: 3; }
-}
+.kw-story { padding: clamp(1rem,3vw,2rem); border: 1px solid var(--color-hairline); border-radius: .7rem; background: var(--color-ivory); }
+.kw-story label { display: flex; align-items: center; gap: .8rem; font-weight: 650; }
+.kw-story select, .kw-actions button { padding: .55rem .9rem; min-height: 44px; border: 1px solid #987e60; border-radius: .4rem; cursor: pointer; }
+.kw-story :is(select,button,summary):focus-visible { outline: 3px solid #825827; outline-offset: 3px; }
+.kw-byte { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem; font: clamp(1.15rem,3.4vw,1.8rem)/1.8 ui-monospace,monospace; }
+.kw-byte mark { background: #ead7b7; color: #392a18; padding-inline: .23em; border-radius: .2em; }
+.kw-story details { padding: .55rem .75rem; }
+.kw-scene { margin-block: 1.4rem; }
+.kw-readouts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; }
+.kw-readouts span, .kw-readouts small { display: block; font-size: .84rem; }
+.kw-readouts strong { display: block; font-size: 1.45rem; font-variant-numeric: tabular-nums; }
+.kw-readouts strong small { display: inline; font-weight: 400; }
+.kw-colors i { display: block; height: 3.5rem; margin-block: .35rem; }
+.kw-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.kw-primary { background: #543d23; color: white; }
+@media (prefers-reduced-motion:no-preference) { .kw-colors i { transition: background-color .4s ease-out; } }
