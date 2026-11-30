@@ -5,7 +5,7 @@ import { MessageTrace, ShiftTable, TextureResults } from './MethodDetails';
 import kawung from '../assets/kawung-guide.webp';
 
 const chapters = [
-  ['tutorial', 'Coba simpan satu huruf'],
+  ['tutorial', 'Misi pesan Kawung'],
   ['citra', 'Citra dan pesan'],
   ['skema', 'Tiga skema RGB'],
   ['rentang', 'Tabel rentang lengkap'],
