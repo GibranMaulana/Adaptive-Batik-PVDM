@@ -1,67 +1,60 @@
 import { useState } from 'react';
+import image from '../assets/kawung-guide.webp';
+import pairs from './kawung-pairs.json';
 
-const pixels = [
-  [219, 170, 110], [201, 153, 95], [203, 155, 99], [185, 138, 87],
-  [155, 107, 58], [158, 111, 61], [178, 131, 80], [220, 175, 117],
-];
-const channels = ['Merah', 'Hijau', 'Biru'];
-const steps = ['Amati piksel', 'Cari rentang', 'Sisipkan bit', 'Baca kembali'];
+const names = ['Merah', 'Hijau', 'Biru'];
 
 export function KawungTutorial() {
-  const [step, setStep] = useState(0);
-  const [channel, setChannel] = useState(0);
-  const [range, setRange] = useState('');
-  const [embedded, setEmbedded] = useState(false);
-  const [decoded, setDecoded] = useState('');
-  const p = pixels[6][channel];
-  const q = pixels[7][channel];
+  const [pairIndex, selectPair] = useState(3);
+  const [channel, selectChannel] = useState(0);
+  const [word, setWord] = useState(16);
+  const pair = pairs[pairIndex];
+  const { low, high, bits, results } = pair.channels[channel];
+  const modulus = 2 ** bits;
+  const target = word % modulus;
+  const binary = target.toString(2).padStart(bits, '0');
+  const output = results[target];
+  const recovered = ((output[0] + output[1]) % modulus).toString(2).padStart(bits, '0');
 
-  function restart() {
-    setStep(0);
-    setChannel(0);
-    setRange('');
-    setEmbedded(false);
-    setDecoded('');
+  function reset() {
+    selectPair(3);
+    selectChannel(0);
+    setWord(16);
   }
 
   return <section id="tutorial" className="kw-tutorial">
-    <h2>Tutorial interaktif</h2>
-    <p>Ikuti lima bit dari huruf A saat Skema 3 menyimpannya di kanal merah Kawung 01. Gunakan langkah di bawah untuk melihat bagian dalam satu pasangan piksel.</p>
+    <h2>Laboratorium piksel Kawung</h2>
+    <p>Pilih dua piksel bertetangga, lalu balik salah satu bit pesan. Amati warna, intensitas, dan bit yang terbaca kembali saat Skema 3 menyisipkan potongan pesanmu.</p>
     <div className="kw-panel">
-      <ol aria-label="Langkah tutorial" className="kw-path">{steps.map((name, i) =>
-        <li key={name}><button type="button" aria-current={step === i ? 'step' : undefined} onClick={() => setStep(i)}>{i + 1}. {name}</button></li>
-      )}</ol>
-      <div className="kw-stage" aria-live="polite">
-        <h3>{steps[step]}</h3>
-        {step === 0 && <>
-          <p>Delapan kotak ini memperbesar delapan piksel pertama pada baris paling atas gambar. Garis tebal menandai kolom 6 dan 7. Pilih kanal untuk membandingkan intensitas kedua piksel itu.</p>
-          <div className="kw-strip" aria-label="Delapan piksel asli, kolom 0 sampai 7">{pixels.map((rgb, i) =>
-            <div key={i}><i style={{backgroundColor: 'rgb(' + rgb.join(',') + ')'}}/><small>{i}</small></div>
-          )}</div>
-          <div className="kw-options">{channels.map((name, i) => <button type="button" key={name} aria-pressed={channel === i} onClick={() => setChannel(i)}>{name}</button>)}</div>
-          <p className="equation">{channels[channel]} · |{p} − {q}| = <strong>{Math.abs(p - q)}</strong></p>
-          <p>Selanjutnya kita ikuti kanal merah, yang memiliki selisih 42.</p>
-        </>}
-        {step === 1 && <>
-          <p>Kedua nilai merah adalah 178 dan 220. Di tabel standar merah, rentang mana yang memuat selisih 42?</p>
-          <div className="kw-options">{['16–31','32–63','64–127'].map(option =>
-            <button type="button" key={option} aria-pressed={range === option} onClick={() => setRange(option)}>{option}</button>)}</div>
-          {range && <p role="status">{range === '32–63' ? 'Benar. Dari 32 sampai 63 ada 32 nilai. Karena 2⁵ = 32, pasangan ini bisa membawa lima bit.' : range === '16–31' ? '42 lebih besar dari batas atas 31. Coba rentang berikutnya.' : '42 lebih kecil dari batas bawah 64. Coba rentang sebelumnya.'}</p>}
-        </>}
-        {step === 2 && <>
-          <p>Lima bit berikutnya adalah <code>10000</code>, bernilai 16. Jumlah awal 398 menyisakan 14 saat dibagi 32. Untuk mencapai sisa 16, program perlu menaikkan jumlahnya dua satuan.</p>
-          <div className="kw-pair">{[178,220].map((value,i) => <div key={value}><small>Merah · kolom {6+i}</small><strong>{value + Number(embedded)}</strong></div>)}</div>
-          <button type="button" onClick={() => setEmbedded(!embedded)}>{embedded ? 'Lihat nilai awal' : 'Terapkan pergeseran'}</button>
-          <p className="equation">{embedded ? '(179 + 221) mod 32 = 16 → 10000' : '(178 + 220) mod 32 = 14'}</p>
-        </>}
-        {step === 3 && <>
-          <p>Penerima membaca 179 dan 221 dari PNG hasil. Selisihnya 42, sehingga ia membaca lima bit. Jumlahnya 400. Setelah 12 × 32 = 384 dikurangi dari 400, tersisa 16. Manakah penulisan 16 dalam lima bit?</p>
-          <div className="kw-options">{['01111','10000','00001'].map(option => <button type="button" key={option} aria-pressed={decoded === option} onClick={() => setDecoded(option)}>{option}</button>)}</div>
-          {decoded && <p role="status">{decoded === '10000' ? 'Tepat. Nilai tempat kelima bit adalah 16, 8, 4, 2, 1. Gabungkan bit sebelumnya (0), hasil ini (10000), dan dua bit terakhir (01). Hasilnya 01000001, yaitu huruf A.' : 'Urutkan nilai tempat dari kiri: 16, 8, 4, 2, 1. Untuk mendapat 16, aktifkan hanya bit paling kiri.'}</p>}
-        </>}
+      <div className="kw-specimen">
+        <figure><img src={image} alt="Kawung 01, sumber delapan piksel dari ujung kiri baris teratas"/><figcaption>Kawung 01 · baris pertama</figcaption></figure>
+        <div><h3>Pilih pasangan piksel</h3><p>Delapan kotak ini memperbesar kolom 0 sampai 7. Setiap pasangan mengambil dua warna asli dari gambar.</p>
+        <div className="kw-strip">{pairs.map((sample,i) =>
+          <button type="button" key={i} aria-label={'Kolom '+2*i+' dan '+(2*i+1)} aria-pressed={pairIndex===i} onClick={() => selectPair(i)}>
+            <span>{[sample.p,sample.q].map((rgb,j) => <i key={j} style={{backgroundColor:'rgb('+rgb.join(',')+')'}}/>)}</span>
+            {2*i}–{2*i+1}
+          </button>)}</div></div>
       </div>
-      <div className="kw-controls"><button type="button" disabled={step === 0} onClick={() => setStep(step - 1)}>Kembali</button>
-        {step < 3 ? <button type="button" onClick={() => setStep(step + 1)}>Lanjut →</button> : <button type="button" onClick={restart}>Ulangi tutorial</button>}
+      <div className="kw-work">
+        <h3>Kanal warna</h3><div className="kw-options">{names.map((name,i) => <button key={name} type="button" aria-pressed={channel===i} onClick={() => selectChannel(i)}>{name}</button>)}</div>
+        <p>Selisih {Math.abs(pair.p[channel]-pair.q[channel])} masuk rentang {low}–{high}. Kanal ini memuat <strong>{bits} bit</strong>. Klik bit untuk mengganti nilainya.</p>
+        <div className="kw-bits">{Array.from(binary,(bit,i) => {
+          const weight = 2 ** (bits-1-i);
+          return <button type="button" key={weight} aria-label={'Bit berbobot '+weight} aria-pressed={bit==='1'} onClick={() => setWord(target ^ weight)}>{bit}<small>× {weight}</small></button>;
+        })}</div>
+        <h3>Perubahan pada pasangan</h3>
+        <div className="kw-readouts">{[pair.p,pair.q].map((rgb,i) => {
+          const stego = rgb.map((v,c) => c===channel ? output[i] : v);
+          const delta = output[i]-rgb[channel];
+          return <div key={i}><small>Kolom {2*pairIndex+i} · {names[channel]}</small>
+            <div className="kw-colors"><i style={{backgroundColor:'rgb('+rgb.join(',')+')'}}/><i style={{backgroundColor:'rgb('+stego.join(',')+')'}}/></div>
+            <strong>{rgb[channel]} → {output[i]}</strong><span>Perubahan {delta>0?'+':''}{delta}</span>
+            <div className="kw-meter" aria-hidden="true"><i style={{width:output[i]/255*100+'%'}}/></div>
+          </div>;
+        })}</div>
+        <div className="kw-recovery" aria-live="polite"><h3>Bit yang dibaca dari hasil</h3><strong>{recovered}</strong>
+        <p>Jumlah intensitas baru adalah {output[0]} + {output[1]} = {output[0]+output[1]}. Sisa pembagiannya dengan {modulus} adalah {target}, yang ditulis sebagai {recovered} dalam {bits} bit.</p></div>
+        <button type="button" onClick={reset}>Pulihkan contoh huruf A</button>
       </div>
     </div>
   </section>;
