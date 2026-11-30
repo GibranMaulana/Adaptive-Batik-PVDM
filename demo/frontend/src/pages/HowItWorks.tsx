@@ -1,9 +1,11 @@
+import { KawungTutorial } from './KawungTutorial';
 import './how-it-works.css';
 import { RangeTables } from './RangeTables';
 import { MessageTrace, ShiftTable, TextureResults } from './MethodDetails';
 import kawung from '../assets/kawung-guide.webp';
 
 const chapters = [
+  ['tutorial', 'Tutorial interaktif'],
   ['citra', 'Citra dan pesan'],
   ['skema', 'Tiga skema RGB'],
   ['rentang', 'Tabel rentang lengkap'],
@@ -23,6 +25,7 @@ export function HowItWorks() {
       </div>
       <div className="guide-body"><nav aria-label="Isi halaman"><b>Isi halaman</b>{chapters.map(([id, title]) => <a key={id} href={'#' + id}>{title}</a>)}</nav>
       <article>
+      <KawungTutorial/>
       <section id="citra"><h2>Citra dan pesan</h2>
         <p>Steganografi menyimpan pesan lewat perubahan kecil pada gambar. Di sini pertanyaannya adalah seberapa banyak data yang bisa dititipkan, kanal warna mana yang menanggung perubahan, dan apakah penerima dapat membaca pesannya kembali. Pola geometris Parang dan Kawung serta gradasi Megamendung memberi contoh tekstur berbeda untuk menguji hubungan antara kontras dan kapasitas.</p>
         <p>Setiap piksel menyimpan tiga intensitas dari 0 sampai 255 untuk merah (R), hijau (G), dan biru (B). Gambar awal disebut <i>cover</i>, pesan yang dibawa disebut <i>payload</i>, dan hasil penyisipan disebut citra <i>stego</i>.</p>
