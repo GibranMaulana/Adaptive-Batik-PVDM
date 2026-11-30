@@ -1,63 +1,83 @@
 import { useState } from 'react';
+import cover from '../assets/kawung-guide.webp';
 import pairs from './kawung-pairs.json';
+import { readLetter, sealLetter } from './kawungMission';
 
-const pair = pairs[3];
-const red = pair.channels[0];
-const modulus = 2 ** red.bits;
+const stages = ['Temukan piksel', 'Titipkan bit', 'Buka PNG'];
+
+function Mission({ letter, replay }: { letter: string; replay: () => void }) {
+  const [stage, setStage] = useState(0);
+  const [position, move] = useState(0);
+  const [shift, adjust] = useState(0);
+  const [png, setPng] = useState('');
+  const [decoded, setDecoded] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const chunk = letter.charCodeAt(0).toString(2).padStart(8,'0').slice(1,6);
+  const goal = parseInt(chunk,2);
+  const remainder = (398+2*shift)%32;
+
+  async function processImage() {
+    setBusy(true);
+    setError('');
+    try {
+      if (stage === 1) {
+        setPng(await sealLetter(letter,shift));
+        setStage(2);
+      } else {
+        setDecoded(await readLetter(png));
+      }
+    } catch {
+      setError('Gambar belum berhasil diproses. Coba lagi.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="kw-mission">
+    <ol className="kw-track" aria-label="Kemajuan misi">{stages.map((name,i) =>
+      <li key={name} aria-current={stage===i ? 'step' : undefined}>{i<stage || decoded ? '✓' : i+1} {name}</li>)}</ol>
+    <div className="kw-board" key={stage}>
+      <div className="kw-photo"><img src={png || cover} alt="Motif Kawung 01"/><span>{stage===2 ? 'PNG hasil penyisipan' : 'Kawung 01 · citra asli'}</span></div>
+      <div className="kw-play" aria-live="polite">
+      {stage===0 && <>
+        <h3>Telusuri baris pertama</h3>
+        <p>Geser penanda sampai kolom 6–7. Di sanalah lima bit dari huruf <b>{letter}</b> akan ditulis pada kanal merah.</p>
+        <div className="kw-map">{pairs.map((pair,i) =>
+          <button key={i} type="button" aria-pressed={position===i} aria-label={'Periksa kolom '+2*i+' dan '+(2*i+1)} onClick={() => move(i)}>
+            <span>{[pair.p,pair.q].map((rgb,j) => <i key={j} style={{backgroundColor:'rgb('+rgb.join(',')+')'}}/>)}</span>{2*i}–{2*i+1}</button>)}</div>
+        <label>Posisi penanda <input type="range" min="0" max="3" value={position} onChange={e => move(Number(e.target.value))}/></label>
+        <p>{position===3 ? 'Lokasi ditemukan. Merah 178 dan 220 berselisih 42. Rentang 32–63 menyediakan ruang untuk lima bit.' : 'Merah di sini bernilai '+pairs[position].p[0]+' dan '+pairs[position].q[0]+'. Tujuanmu ada di sebelah kanan.'}</p>
+        <button disabled={position!==3} onClick={() => setStage(1)}>Gunakan pasangan ini →</button>
+      </>}
+      {stage===1 && <>
+        <h3>Atur dua piksel bersama</h3>
+        <p>Potongan <b>{chunk}</b> bernilai <b>{goal}</b>. Geser kendali hingga jumlah kedua intensitas, setelah dibagi 32, menyisakan {goal}. Keduanya bergeser sama jauh agar selisih 42 tetap terjaga.</p>
+        <div className="kw-dials">{[178,220].map((v,i) => <div key={v}><small>Kolom {6+i}</small><strong>{v+shift}</strong><span>merah awal {v}</span></div>)}</div>
+        <label>Pergeseran tiap piksel · +{shift}<input type="range" min="0" max="6" value={shift} onChange={e => adjust(Number(e.target.value))}/></label>
+        <p className="equation">{178+shift} + {220+shift} = {398+2*shift}<br/>Sisa {remainder} · target {goal}</p>
+        <p>{remainder===goal ? 'Pas! Kelima bit sudah terwakili. Simpan pasangan ini bersama sisa pesan ke PNG.' : remainder<goal ? 'Geser ke kanan. Satu langkah menaikkan jumlah sebesar dua.' : 'Geser sedikit ke kiri untuk menurunkan sisanya.'}</p>
+        <button disabled={busy || remainder!==goal} onClick={processImage}>Simpan ke PNG →</button>
+      </>}
+      {stage===2 && <>
+        <h3>{decoded ? 'Pesan berhasil ditemukan' : 'Terima gambar dan buka pesannya'}</h3>
+        <p>{decoded ? 'Pembaca mengambil header panjang satu byte, lalu menyambungkan delapan bit dari kanal yang dipakai.' : 'Sekarang kamu menjadi penerima. Buka PNG untuk membaca nilai piksel hasil dan menyusun kembali hurufnya.'}</p>
+        {decoded ? <><p className="kw-prize">{decoded} → <b>{String.fromCharCode(parseInt(decoded,2))}</b></p>
+          <button onClick={replay}>Main lagi</button></> : <button disabled={busy} onClick={processImage}>Pindai piksel PNG</button>}
+        <a download={'kawung-'+letter+'.png'} href={png}>Unduh PNG untuk dicoba di converter</a>
+      </>}
+      {error && <p role="alert">{error}</p>}
+      </div>
+    </div>
+  </div>;
+}
 
 export function KawungTutorial() {
   const [letter, setLetter] = useState('A');
-  const [stage, setStage] = useState(0);
-  const byte = letter.charCodeAt(0).toString(2).padStart(8, '0');
-  const chunk = byte.slice(1, 6);
-  const target = parseInt(chunk, 2);
-  const original = [pair.p[0], pair.q[0]];
-  const written = red.results[target];
-  const displayed = stage === 0 ? original : written;
-  const sum = displayed[0] + displayed[1];
-  const recovered = (sum % modulus).toString(2).padStart(red.bits, '0');
-  const restored = byte[0] + recovered + byte.slice(6);
-  const delta = written[0] + written[1] - original[0] - original[1];
-
-  function reset() {
-    setLetter('A');
-    setStage(0);
-  }
-
-  return <section id="tutorial">
-    <h2>Bagaimana huruf masuk ke gambar?</h2>
-    <p>Coba titipkan satu huruf ke motif Kawung. Kita akan mengikuti dua piksel pada kolom 6 dan 7, tepat saat program menyimpan sebagian huruf di warna merahnya.</p>
-    <div className="kw-panel kw-story">
-      <label>Huruf yang disimpan <select value={letter} onChange={event => {
-        setLetter(event.target.value);
-        setStage(0);
-      }}>{['A', 'H', 'Z'].map(char => <option key={char}>{char}</option>)}</select></label>
-      <p>Komputer membaca huruf {letter} sebagai delapan angka biner. Lima yang disorot mendapat tempat di pasangan piksel ini. Tiga sisanya dibawa bagian gambar lain.</p>
-      <div className="kw-byte" aria-label={'Delapan bit '+byte+', bagian yang disimpan '+chunk}>
-        <span>{byte[0]}</span><mark>{chunk}</mark><span>{byte.slice(6)}</span>
-      </div>
-      <details><summary>Mengapa muat lima bit?</summary><p>Nilai merah awalnya 178 dan 220. Selisih 42 masuk rentang 32–63 di tabel merah. Rentang itu memiliki 32 nilai. Lima bit juga punya 32 kombinasi, dari 00000 sampai 11111.</p></details>
-      <div className="kw-scene" aria-live="polite">
-        <h3>{['Sebelum pesan disimpan', 'Pesan sudah tersimpan', 'Pesan dibaca kembali'][stage]}</h3>
-        <div className="kw-readouts">{[pair.p, pair.q].map((rgb,i) =>
-          <div key={i}><small>Piksel kolom {6+i}</small>
-            <div className="kw-colors"><i style={{backgroundColor:'rgb('+[displayed[i],rgb[1],rgb[2]].join(',')+')'}}/></div>
-            <strong>{stage > 0 && <small>{original[i]} → </small>}{displayed[i]}</strong><span>Intensitas merah</span>
-          </div>)}</div>
-        {stage === 0 && <p>Lima bit <b>{chunk}</b> bernilai <b>{target}</b>. Agar angka itu bisa diambil lagi, program menyimpannya sebagai sisa pembagian jumlah kedua piksel dengan 32. Saat ini jumlahnya 398, dan sisanya 14.</p>}
-        {stage === 1 && <><p>Program {delta >= 0 ? 'menaikkan' : 'menurunkan'} jumlah kedua nilai merah sebesar {Math.abs(delta)}. Warna kedua kotak ikut berubah sesuai nilai barunya.</p>
-          <p className="equation">{displayed[0]} + {displayed[1]} = {sum}<br/>{sum} = {Math.floor(sum/modulus)} × 32 + <b>{target}</b></p>
-          <p>Sisanya sekarang <b>{target}</b>. Itulah angka yang hendak kita simpan.</p></>}
-        {stage === 2 && <><p>Penerima cukup membaca dua nilai merah pada PNG hasil. Selisihnya masih dalam rentang 32–63, jadi penerima mengambil lima bit. Jumlah {sum} dibagi 32 menyisakan <b>{sum % modulus}</b>, atau <b>{recovered}</b> dalam lima bit.</p>
-          <div className="kw-byte"><span>{byte[0]}</span><mark>{recovered}</mark><span>{byte.slice(6)}</span><b> → {String.fromCharCode(parseInt(restored,2))}</b></div>
-          <p>Setelah potongan dari kanal lain disambungkan, delapan bit itu membentuk huruf {letter} lagi.</p></>}
-      </div>
-      <div className="kw-actions">
-        {stage > 0 && <button type="button" onClick={() => setStage(stage-1)}>Kembali</button>}
-        <button className="kw-primary" type="button" onClick={() => stage < 2 ? setStage(stage+1) : reset()}>
-          {['Simpan lima bit ke piksel →','Baca pesan dari piksel →','Ulangi dari awal'][stage]}
-        </button>
-      </div>
-    </div>
+  const [round, restart] = useState(0);
+  return <section id="tutorial"><h2>Misi pesan Kawung</h2>
+    <p>Sembunyikan satu huruf di dalam batik, lalu baca kembali dari gambar yang kamu buat.</p>
+    <label className="kw-letter">Pesan untuk misi ini <select value={letter} onChange={e => setLetter(e.target.value)}>{['A','H','Z'].map(c => <option key={c}>{c}</option>)}</select></label>
+    <Mission key={letter+round} letter={letter} replay={() => restart(round+1)}/>
   </section>;
 }
