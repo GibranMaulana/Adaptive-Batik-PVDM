@@ -1171,12 +1171,7 @@ export function HiFiConverter({ onNavigate }: HiFiConverterProps) {
                 selectedCell={selectedGridCell}
                 onSelectCell={(cell) =>
                   setSelectedGridCell((prev) =>
-                    prev &&
-                    prev.scheme === cell.scheme &&
-                    prev.gx === cell.gx &&
-                    prev.gy === cell.gy
-                      ? null
-                      : cell,
+                    prev && prev.gx === cell.gx && prev.gy === cell.gy ? null : cell,
                   )
                 }
                 onClearSelection={handleClearGridCell}

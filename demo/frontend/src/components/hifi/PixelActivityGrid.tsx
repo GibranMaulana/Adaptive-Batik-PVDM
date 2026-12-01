@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGSAP } from '@gsap/react';
 import gsap from 'gsap';
 import { AlertCircle, ArrowLeft, Loader2 } from 'lucide-react';
@@ -12,7 +12,6 @@ import { MicroPixelGrid, type MicroGridMode } from './MicroPixelGrid';
 gsap.registerPlugin(useGSAP);
 
 export interface SelectedActivityCell {
-  scheme: SchemeName;
   gx: number;
   gy: number;
   blockSize: number;
@@ -68,16 +67,22 @@ interface SchemeActivityCardProps {
   state: SchemeLiveState;
   runMeta: ActivityInspectMeta;
   selectedCell: SelectedActivityCell | null;
+  selectedPair: { row: number; col: number } | null;
   onSelectCell: (cell: SelectedActivityCell) => void;
   onClearSelection: () => void;
+  onSelectPair: (row: number, col: number) => void;
+  onClearPair: () => void;
 }
 
 function SchemeActivityCard({
   state,
   runMeta,
   selectedCell,
+  selectedPair,
   onSelectCell,
   onClearSelection,
+  onSelectPair,
+  onClearPair,
 }: SchemeActivityCardProps) {
   const { scheme, status, result, errorMessage } = state;
   const grid: ActivityGrid | null = result?.activity_grid ?? null;
@@ -96,12 +101,6 @@ function SchemeActivityCard({
     data: InspectResponse | null;
     error: string | null;
   }>({ key: '', data: null, error: null });
-
-  const [selectedPairState, setSelectedPairState] = useState<{
-    blockKey: string;
-    row: number;
-    col: number;
-  } | null>(null);
 
   const [pairInspectState, setPairInspectState] = useState<{
     key: string;
@@ -122,8 +121,7 @@ function SchemeActivityCard({
   const blockSize = grid?.block_size ?? 16;
   const totalCells = grid ? grid.levels.length : 1024;
 
-  const isZoomed =
-    status === 'completed' && grid !== null && selectedCell !== null && selectedCell.scheme === scheme;
+  const isZoomed = status === 'completed' && grid !== null && selectedCell !== null;
 
   const activeGx = isZoomed ? selectedCell.gx : 0;
   const activeGy = isZoomed ? selectedCell.gy : 0;
@@ -134,32 +132,10 @@ function SchemeActivityCard({
     : '';
   const blockRequestKey = isZoomed ? `${blockContextKey}|${retryCount}` : '';
 
-  const selectedPair =
-    isZoomed && selectedPairState && selectedPairState.blockKey === blockContextKey
-      ? { row: selectedPairState.row, col: selectedPairState.col }
-      : null;
-
   const pairRequestKey =
     isZoomed && selectedPair
       ? `${blockContextKey}|${selectedPair.row}|${selectedPair.col}`
       : null;
-
-  // Escape key exits 16x16 zoomed state cleanly back to 32x32
-  useEffect(() => {
-    if (!isZoomed) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setSelectedPairState(null);
-        onClearSelection();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isZoomed, onClearSelection]);
 
   // Smooth GSAP in-place transition between 32x32 matrix and 16x16 micro-grid
   useGSAP(
@@ -358,10 +334,7 @@ function SchemeActivityCard({
             <div className="flex min-w-0 items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedPairState(null);
-                  onClearSelection();
-                }}
+                onClick={onClearSelection}
                 aria-label={`Back to ${title} 32×32 grid`}
                 className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#E4DFD3] bg-[#F6F4EF] px-2 py-0.5 text-[10px] font-semibold text-[#111110] transition-colors hover:border-[#111110] hover:bg-[#ECE8DE]"
               >
@@ -495,10 +468,8 @@ function SchemeActivityCard({
                     onMouseEnter={() => setHoveredIndex(idx)}
                     onFocus={() => setHoveredIndex(idx)}
                     onClick={() => {
-                      setSelectedPairState(null);
                       setHoveredIndex(null);
                       onSelectCell({
-                        scheme,
                         gx: range.gx,
                         gy: range.gy,
                         blockSize,
@@ -589,10 +560,7 @@ function SchemeActivityCard({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedPairState(null);
-                        onClearSelection();
-                      }}
+                      onClick={onClearSelection}
                       className="rounded-full border border-[#E4DFD3] bg-[#FDFCF9] px-3 py-1 text-[11px] font-medium text-[#111110] transition-colors hover:border-[#111110]"
                     >
                       ← 32×32
@@ -615,16 +583,7 @@ function SchemeActivityCard({
                 selectedPair={selectedPair}
                 mode={microMode}
                 onModeChange={setMicroMode}
-                onSelectPair={(pairRow, pairCol) =>
-                  setSelectedPairState((prev) =>
-                    prev &&
-                    prev.blockKey === blockContextKey &&
-                    prev.row === pairRow &&
-                    prev.col === pairCol
-                      ? null
-                      : { blockKey: blockContextKey, row: pairRow, col: pairCol },
-                  )
-                }
+                onSelectPair={onSelectPair}
               />
             )}
 
@@ -646,7 +605,7 @@ function SchemeActivityCard({
                 loading={pairLoading}
                 data={pairData}
                 error={pairError}
-                onClose={() => setSelectedPairState(null)}
+                onClose={onClearPair}
               />
             )}
           </div>
@@ -755,6 +714,66 @@ export function PixelActivityGrid({
   onSelectCell,
   onClearSelection,
 }: PixelActivityGridProps) {
+  const [selectedPairState, setSelectedPairState] = useState<{
+    cellKey: string;
+    row: number;
+    col: number;
+  } | null>(null);
+
+  const cellKey = selectedCell
+    ? `${runMeta.motif}|${runMeta.filename}|${runMeta.message}|${selectedCell.gx}|${selectedCell.gy}|${selectedCell.blockSize}`
+    : '';
+
+  const selectedPair =
+    selectedCell !== null && selectedPairState !== null && selectedPairState.cellKey === cellKey
+      ? { row: selectedPairState.row, col: selectedPairState.col }
+      : null;
+
+  const handleSelectCell = useCallback(
+    (cell: SelectedActivityCell) => {
+      setSelectedPairState(null);
+      onSelectCell(cell);
+    },
+    [onSelectCell],
+  );
+
+  const handleClearSelection = useCallback(() => {
+    setSelectedPairState(null);
+    onClearSelection();
+  }, [onClearSelection]);
+
+  const handleSelectPair = useCallback(
+    (row: number, col: number) => {
+      if (!cellKey) return;
+      setSelectedPairState((prev) =>
+        prev && prev.cellKey === cellKey && prev.row === row && prev.col === col
+          ? null
+          : { cellKey, row, col },
+      );
+    },
+    [cellKey],
+  );
+
+  const handleClearPair = useCallback(() => {
+    setSelectedPairState(null);
+  }, []);
+
+  // Escape key exits 16x16 zoomed state across all cards and clears selectedPair
+  useEffect(() => {
+    if (!selectedCell) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        handleClearSelection();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [selectedCell, handleClearSelection]);
+
   return (
     <section
       aria-label="Per-scheme 32x32 pixel activity grids"
@@ -766,8 +785,11 @@ export function PixelActivityGrid({
           state={schemes[schemeName]}
           runMeta={runMeta}
           selectedCell={selectedCell}
-          onSelectCell={onSelectCell}
-          onClearSelection={onClearSelection}
+          selectedPair={selectedPair}
+          onSelectCell={handleSelectCell}
+          onClearSelection={handleClearSelection}
+          onSelectPair={handleSelectPair}
+          onClearPair={handleClearPair}
         />
       ))}
     </section>
