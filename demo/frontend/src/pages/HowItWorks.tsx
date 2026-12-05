@@ -10,10 +10,8 @@ import {
 } from '../components/how-it-works/SlideDeckVisualsA';
 import { SlideRangeLookupVisual } from '../components/how-it-works/SlideRangeLookupVisual';
 import { SlideModulusClockVisual } from '../components/how-it-works/SlideModulusClockVisual';
-import {
-  Slide5Visual,
-  Slide6Visual,
-} from '../components/how-it-works/SlideDeckVisualsB';
+import { SlideBoundaryGuardVisual } from '../components/how-it-works/SlideBoundaryGuardVisual';
+import { Slide6Visual } from '../components/how-it-works/SlideDeckVisualsB';
 
 gsap.registerPlugin(useGSAP);
 
@@ -166,7 +164,7 @@ export function HowItWorks() {
       case 5:
         return <SlideModulusClockVisual key={`s5-${replayCount}`} replayCount={replayCount} />;
       case 6:
-        return <Slide5Visual replayCount={replayCount} />;
+        return <SlideBoundaryGuardVisual key={`s6-${replayCount}`} replayCount={replayCount} />;
       case 7:
         return <Slide6Visual replayCount={replayCount} />;
       default:
