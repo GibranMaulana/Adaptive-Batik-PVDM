@@ -7,13 +7,11 @@ import {
   Slide1Visual,
   Slide2Visual,
   Slide3Visual,
-  Slide4Visual,
 } from '../components/how-it-works/SlideDeckVisualsA';
 import {
+  Slide4Visual,
   Slide5Visual,
   Slide6Visual,
-  Slide7Visual,
-  Slide8Visual,
 } from '../components/how-it-works/SlideDeckVisualsB';
 
 gsap.registerPlugin(useGSAP);
@@ -101,7 +99,7 @@ export function HowItWorks() {
       } else if (e.key === 'End') {
         e.preventDefault();
         goToSlide(TOTAL_SLIDES - 1);
-      } else if (e.key >= '1' && e.key <= '8') {
+      } else if (e.key >= '1' && e.key <= '6') {
         e.preventDefault();
         goToSlide(Number(e.key) - 1);
       }
@@ -119,8 +117,8 @@ export function HowItWorks() {
 
       tl.fromTo(
         '.deck-text-reveal',
-        { autoAlpha: 0, y: 14 },
-        { autoAlpha: 1, y: 0, duration: 0.42, stagger: 0.06 },
+        { autoAlpha: 0, y: 12 },
+        { autoAlpha: 1, y: 0, duration: 0.4, stagger: 0.06 },
       );
 
       if (reduce) {
@@ -168,10 +166,6 @@ export function HowItWorks() {
         return <Slide5Visual replayCount={replayCount} />;
       case 6:
         return <Slide6Visual replayCount={replayCount} />;
-      case 7:
-        return <Slide7Visual replayCount={replayCount} />;
-      case 8:
-        return <Slide8Visual replayCount={replayCount} />;
       default:
         return null;
     }
@@ -226,56 +220,44 @@ export function HowItWorks() {
         </div>
       </header>
 
-      {/* Main Split Stage */}
+      {/* Main Visual-First Split Stage (~37% left, ~63% right on desktop) */}
       <main
         ref={stageRef}
-        className="flex-1 min-h-0 max-w-7xl w-full mx-auto px-4 sm:px-8 py-5 lg:py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center"
+        className="flex-1 min-h-0 max-w-7xl w-full mx-auto px-4 sm:px-8 py-5 lg:py-6 grid grid-cols-1 lg:grid-cols-[minmax(0,37fr)_minmax(0,63fr)] gap-6 lg:gap-8 items-center"
       >
-        {/* Left Editorial Column */}
+        {/* Left Concise Explanation Column */}
         <section
           aria-live="polite"
-          className="lg:col-span-5 flex flex-col justify-center gap-4 min-w-0"
+          className="flex flex-col justify-center gap-4 min-w-0"
         >
           <div className="deck-text-reveal inline-flex items-center gap-2 self-start rounded-full border border-[#9A6B2F]/30 bg-[#9A6B2F]/8 px-3 py-1 text-[11px] font-mono-tabular uppercase tracking-wider text-[#9A6B2F] font-semibold">
-            <span>Bab {slideNumStr}</span>
+            <span>Langkah {slideNumStr}</span>
             <span>·</span>
             <span>{slide.chapter}</span>
           </div>
 
-          <h1 className="deck-text-reveal font-editorial text-3xl sm:text-4xl lg:text-[42px] leading-[1.08] tracking-tight text-[#111110]">
+          <h1 className="deck-text-reveal font-editorial text-3xl sm:text-4xl lg:text-[40px] leading-[1.08] tracking-tight text-[#111110]">
             {slide.title}
           </h1>
 
-          <p className="deck-text-reveal text-sm sm:text-[15px] leading-relaxed text-[#111110]/90 font-medium">
+          <p className="deck-text-reveal text-sm sm:text-[15px] leading-relaxed text-[#6B665C]">
             {slide.lead}
           </p>
 
-          <p className="deck-text-reveal text-xs sm:text-[13.5px] leading-relaxed text-[#6B665C]">
-            {slide.detail}
-          </p>
-
-          {slide.equation && (
-            <div className="deck-text-reveal rounded-xl border border-[#E4DFD3] bg-[#FDFCF9] px-3.5 py-2.5 font-mono-tabular text-xs sm:text-[13px] text-[#111110] font-semibold shadow-2xs">
-              {slide.equation}
+          <div className="deck-text-reveal rounded-2xl border border-[#E4DFD3] bg-[#FDFCF9] px-4 py-3 shadow-2xs">
+            <div className="text-[10.5px] font-mono-tabular uppercase tracking-wider text-[#9A6B2F] font-semibold mb-1">
+              {slide.formulaLabel}
             </div>
-          )}
-
-          <div className="deck-text-reveal flex flex-wrap gap-1.5 pt-1">
-            {slide.pills.map((pill) => (
-              <span
-                key={pill}
-                className="rounded-full border border-[#E4DFD3] bg-[#FDFCF9] px-2.5 py-1 text-[11px] font-mono-tabular text-[#6B665C]"
-              >
-                {pill}
-              </span>
-            ))}
+            <div className="font-mono-tabular text-xs sm:text-[13px] text-[#111110] font-semibold">
+              {slide.formula}
+            </div>
           </div>
         </section>
 
-        {/* Right GSAP Visual Stage */}
+        {/* Right Hero Visual Stage (~63%) */}
         <section
           aria-label={`Visualisasi interaktif ${slide.chapter}`}
-          className="lg:col-span-7 w-full h-full min-h-[320px] lg:max-h-[calc(100dvh-165px)] rounded-3xl border border-[#E4DFD3] bg-[#FDFCF9]/65 p-4 sm:p-6 shadow-xs flex items-center justify-center overflow-y-auto gallery-scroll"
+          className="w-full h-full min-h-[340px] lg:max-h-[calc(100dvh-160px)] rounded-3xl border border-[#E4DFD3] bg-[#FDFCF9]/70 p-4 sm:p-6 shadow-xs flex items-center justify-center overflow-y-auto gallery-scroll"
         >
           {renderVisual()}
         </section>
@@ -343,7 +325,7 @@ export function HowItWorks() {
             href="/"
             className="inline-flex items-center gap-1.5 rounded-full bg-[#15803D] hover:bg-[#166534] text-white px-4 py-1.5 text-xs font-semibold transition-colors"
           >
-            <span>Coba Live Converter</span>
+            <span>Coba Langsung di Converter</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
           </a>
         )}
