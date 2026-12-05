@@ -9,8 +9,8 @@ import {
   Slide3Visual,
 } from '../components/how-it-works/SlideDeckVisualsA';
 import { SlideRangeLookupVisual } from '../components/how-it-works/SlideRangeLookupVisual';
+import { SlideModulusClockVisual } from '../components/how-it-works/SlideModulusClockVisual';
 import {
-  Slide4Visual,
   Slide5Visual,
   Slide6Visual,
 } from '../components/how-it-works/SlideDeckVisualsB';
@@ -164,7 +164,7 @@ export function HowItWorks() {
       case 4:
         return <Slide3Visual replayCount={replayCount} />;
       case 5:
-        return <Slide4Visual replayCount={replayCount} />;
+        return <SlideModulusClockVisual key={`s5-${replayCount}`} replayCount={replayCount} />;
       case 6:
         return <Slide5Visual replayCount={replayCount} />;
       case 7:
