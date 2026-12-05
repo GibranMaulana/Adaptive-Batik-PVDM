@@ -526,7 +526,7 @@ export function SlideModulusClockVisual({ replayCount }: VisualProps) {
                 <span>225</span>
               </div>
 
-              <div className="relative h-6 flex items-center">
+              <div className="relative mx-4 h-8 flex items-end pb-1">
                 {/* Base Track */}
                 <div className="w-full h-1.5 rounded-full bg-[#E4DFD3]" />
 
@@ -534,30 +534,32 @@ export function SlideModulusClockVisual({ replayCount }: VisualProps) {
                 <span
                   title="Cover P = 178"
                   style={{ left: rulerPct(COVER_P) }}
-                  className="absolute -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-[#6B665C]/40 border border-[#6B665C]"
+                  className="absolute bottom-0.5 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-[#6B665C]/45 border border-[#6B665C]"
                 />
                 <span
                   title="Cover Q = 220"
                   style={{ left: rulerPct(COVER_Q) }}
-                  className="absolute -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-[#6B665C]/40 border border-[#6B665C]"
+                  className="absolute bottom-0.5 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-[#6B665C]/45 border border-[#6B665C]"
                 />
 
                 {/* Animated Stego P' & Q' Markers */}
                 <div
                   style={{ left: rulerPct(active.pPrime) }}
-                  className="s5c-ruler-move absolute -translate-x-1/2 flex flex-col items-center"
+                  className="s5c-ruler-move absolute bottom-0 -translate-x-1/2 flex flex-col items-center gap-0.5"
                 >
-                  <span className="px-1.5 py-0.2 rounded bg-[#15803D] text-white font-mono-tabular text-[9px] font-bold shadow-2xs whitespace-nowrap">
+                  <span className="px-1.5 py-0.5 rounded bg-[#15803D] text-white font-mono-tabular text-[9px] leading-none font-bold shadow-2xs whitespace-nowrap">
                     P′={active.pPrime}
                   </span>
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#15803D] border border-white shadow-2xs" />
                 </div>
                 <div
                   style={{ left: rulerPct(active.qPrime) }}
-                  className="s5c-ruler-move absolute -translate-x-1/2 flex flex-col items-center"
+                  className="s5c-ruler-move absolute bottom-0 -translate-x-1/2 flex flex-col items-center gap-0.5"
                 >
-                  <span className="px-1.5 py-0.2 rounded bg-[#15803D] text-white font-mono-tabular text-[9px] font-bold shadow-2xs whitespace-nowrap">
+                  <span className="px-1.5 py-0.5 rounded bg-[#15803D] text-white font-mono-tabular text-[9px] leading-none font-bold shadow-2xs whitespace-nowrap">
                     Q′={active.qPrime}
                   </span>
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#15803D] border border-white shadow-2xs" />
                 </div>
               </div>
 
