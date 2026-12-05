@@ -62,6 +62,6 @@ export const SLIDES: SlideSpec[] = [
     title: 'Ekstraksi Buta (Stego PNG → Zoom Piksel → Pesan Utuh)',
     lead: 'Penerima cukup membuka berkas Stego PNG lossless tanpa citra cover asli. Selisih |P′ − Q′| memberi jumlah bit t, lalu (P′ + Q′) mod 2ᵗ memulihkan pesan 100% utuh.',
     formulaLabel: 'Pemulihan Tanpa Cover',
-    formula: '(179 + 221) mod 2⁵ = 16 → 01000001₂ = "A" (BER = 0,0%)',
+    formula: '(179 + 221) mod 2⁵ = 16 = 10000₂ · gabung bit → 01000001₂ = "A" (BER = 0,0%)',
   },
 ];
