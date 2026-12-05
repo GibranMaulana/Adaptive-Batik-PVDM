@@ -1,76 +1,353 @@
-import { KawungTutorial } from './KawungTutorial';
-import './how-it-works.css';
-import { RangeTables } from './RangeTables';
-import { MessageTrace, ShiftTable, TextureResults } from './MethodDetails';
-import kawung from '../assets/kawung-guide.webp';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import gsap from 'gsap';
+import { useGSAP } from '@gsap/react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, RotateCcw } from 'lucide-react';
+import { SLIDES } from '../components/how-it-works/slidesData';
+import {
+  Slide1Visual,
+  Slide2Visual,
+  Slide3Visual,
+  Slide4Visual,
+} from '../components/how-it-works/SlideDeckVisualsA';
+import {
+  Slide5Visual,
+  Slide6Visual,
+  Slide7Visual,
+  Slide8Visual,
+} from '../components/how-it-works/SlideDeckVisualsB';
 
-const chapters = [
-  ['tutorial', 'Misi pesan Kawung'],
-  ['citra', 'Citra dan pesan'],
-  ['skema', 'Tiga skema RGB'],
-  ['rentang', 'Tabel rentang lengkap'],
-  ['hitung', 'Perhitungan piksel'],
-  ['ekstraksi', 'Ekstraksi pesan'],
-  ['eksperimen', 'Hasil penelitian'],
-];
+gsap.registerPlugin(useGSAP);
 
-export function HowItWorks() {
-  return <div className="batik-guide" lang="id">
-    <header><a className="font-editorial" href="/">BATIK PVDM</a><a href="/">Kembali ke converter ↗</a></header>
-    <main>
-      <div className="guide-intro"><div><h1 className="font-editorial">How It Works</h1>
-        <p>Bagaimana sepotong pesan tersimpan di dalam motif batik?</p>
-        <p>Penelitian ini mengukur ruang yang tersedia untuk pesan, perubahan pada gambar, dan ketepatan saat pesan dibaca kembali. Ikuti huruf A dari teks hingga menjadi perubahan kecil pada dua piksel Kawung.</p></div>
-        <figure><img src={kawung} alt="Sampel Kawung dengan pola geometris berulang" width="512" height="512"/><figcaption>Kawung 01 · citra asli · 512 × 512 piksel</figcaption></figure>
-      </div>
-      <div className="guide-body"><nav aria-label="Isi halaman"><b>Isi halaman</b>{chapters.map(([id, title]) => <a key={id} href={'#' + id}>{title}</a>)}</nav>
-      <article>
-      <KawungTutorial/>
-      <section id="citra"><h2>Citra dan pesan</h2>
-        <p>Steganografi menyimpan pesan lewat perubahan kecil pada gambar. Di sini pertanyaannya adalah seberapa banyak data yang bisa dititipkan, kanal warna mana yang menanggung perubahan, dan apakah penerima dapat membaca pesannya kembali. Pola geometris Parang dan Kawung serta gradasi Megamendung memberi contoh tekstur berbeda untuk menguji hubungan antara kontras dan kapasitas.</p>
-        <p>Setiap piksel menyimpan tiga intensitas dari 0 sampai 255 untuk merah (R), hijau (G), dan biru (B). Gambar awal disebut <i>cover</i>, pesan yang dibawa disebut <i>payload</i>, dan hasil penyisipan disebut citra <i>stego</i>.</p>
-        <p>Program mengubah A menjadi satu byte UTF-8, yaitu <code>01000001</code>. Di depannya program menaruh 32 bit yang menyatakan panjang pesan dalam byte. Untuk A, header itu berisi 31 nol diikuti angka satu. Totalnya 40 bit.</p>
-        <p>Program memeriksa kapasitas, lalu membaca pasangan horizontal per baris dari kiri ke kanan, dua piksel sekali jalan. Untuk Skema 3, setiap pasangan dikunjungi dalam urutan R, G, B sampai semua bit tertulis.</p>
-      </section>
-      <section id="skema"><h2>Mengapa tiga skema RGB?</h2>
-        <p>Pixel-Value Differencing and Modulus Function (PVDM) menyesuaikan jumlah bit dengan kontras lokal. Pasangan di dalam bidang warna yang rata cenderung menampung lebih sedikit bit daripada pasangan yang melintasi tepi motif. Sisa bagi jumlah kedua intensitas membawa nilai bit tersebut.</p>
-        <dl><dt>Skema 1 · Pixel Indicator</dt><dd>Dua bit terendah kanal merah piksel pertama menentukan tujuan. Untuk 01 program memakai hijau, untuk 10 memakai biru, dan untuk 00 atau 11 pasangan dilewati.</dd>
-        <dt>Skema 2 · RGB simetris</dt><dd>Semua kanal aktif memakai tabel enam rentang yang sama. Ini memberi dasar untuk mengukur dampak perlakuan berbeda pada setiap kanal.</dd>
-        <dt>Skema 3 · RGB asimetris berbasis HVS</dt><dd>Pada model luminansi Y = 0,299R + 0,587G + 0,114B, hijau memiliki bobot terbesar. Tim menggunakan pertimbangan sistem penglihatan manusia (HVS) ini untuk merancang rentang lebih sempit pada hijau dan lebih lebar pada biru di area halus. Geser selisih di bawah untuk melihat efeknya.</dd></dl>
+const TOTAL_SLIDES = SLIDES.length;
 
-      </section>
-      <RangeTables/>
-      <section id="hitung"><h2>Ikuti satu pasangan piksel</h2>
-        <p>Pada baris pertama Kawung 01, kolom 6 dan 7 (indeks mulai dari nol) memiliki RGB (178, 131, 80) dan (220, 175, 117). Saat Skema 3 mencapai kanal merah pasangan ini, program telah membaca header dan bit pertama A. Lima bit berikutnya adalah <code>10000</code>, bernilai 16.</p>
-        <div className="pixel-pair" aria-label="Dua piksel asli yang diperbesar"><span><i style={{backgroundColor:'rgb(178,131,80)'}}/>Kolom 6 · R = 178</span><span><i style={{backgroundColor:'rgb(220,175,117)'}}/>Kolom 7 · R = 220</span></div>
-        <ol><li><b>Ukur selisih.</b> P dan Q adalah intensitas merah kedua piksel.<code className="equation">d = |P − Q| = |178 − 220| = 42</code></li>
-        <li><b>Tentukan kapasitas.</b> Selisih 42 masuk rentang [32, 63]. Lebar w menghitung kedua ujung rentang. Jumlah bit t bergantung pada lebar itu.<code className="equation">w = 63 − 32 + 1 = 32<br/>t = ⌊log₂(w)⌋ = 5 bit</code></li>
-        <li><b>Hitung perubahan.</b> Target b adalah 16. Operasi mod mengambil sisa pembagian. Jarak langsung dari sisa awal ke target adalah 2, sedangkan jarak memutar melalui batas modulus adalah 30. Aturan pergeseran memilih kenaikan 2 dan membaginya rata ke kedua piksel.<code className="equation">FREM = (178 + 220) mod 2⁵ = 14<br/>m = |14 − 16| = 2<br/>m₁ = 32 − 2 = 30<br/>(178 + 1, 220 + 1) = (179, 221)</code></li>
-        <li><b>Periksa hasil.</b> Selisih baru masih 42. Saat ekstraksi, rentangnya memberi t = 5 lagi. Sisa bagi 16 ditulis dengan lima bit sehingga potongan pesan pulih.<code className="equation">(179 + 221) mod 32 = 16 = 10000₂</code></li></ol>
-        <ShiftTable/>
-        <details><summary>Bagaimana program memilih pergeseran dan menjaga batas piksel?</summary>
-        <p>Delapan kasus berasal dari tiga keputusan. Program membandingkan FREM dengan b, memilih jarak langsung m jika m ≤ 2ᵗ/2 atau komplemen m₁ jika lebih pendek, lalu membandingkan P dengan Q. Melalui komplemen, arah perubahan berbalik. Saat menambah, piksel lebih kecil mendapat pembulatan ke atas dari separuh jarak. Saat mengurangi, piksel lebih besar mendapat pembulatan ke atas. Pasangannya menerima pembulatan ke bawah.</p>
-        <p>Jika intensitas keluar dari 0–255 (FOBP) dan selisih awal ≤ 128, program menambah setengah modulus ke keduanya saat terjadi nilai negatif, atau menguranginya saat melewati 255. Untuk kontras lebih besar, program mengunci nilai yang keluar pada batas dan menyesuaikan pasangannya. Misalnya pada hijau, (0, 0) dengan target 11 mula-mula menjadi (−1, 0). Koreksi menghasilkan (1, 2), dengan jumlah 3 sesuai target.</p>
-        <p>Jika selisih berpindah rentang, <i>sub-range guard</i> mencari kandidat sah dengan jumlah kuadrat perubahan terkecil di antara kandidat yang diperiksa. Contoh hijau (104, 100) dengan target 01 semula menjadi (104, 101). Selisih 3 keluar dari [4, 7]. Hasil koreksi (105, 100) punya selisih 5 dan jumlah 205 mod 4 = 1.</p></details>
-      </section>
-      <section id="ekstraksi"><h2>Membaca pesan dari PNG</h2><p>PNG menyimpan intensitas hasil secara lossless. Dengan skema yang sesuai, penerima menelusuri pasangan dan kanal dalam urutan yang sama, mencari t dari selisih piksel stego, lalu mengambil sisa bagi jumlahnya. Proses ini disebut ekstraksi buta karena cukup memakai gambar hasil.</p>
-      <p>Ekstraktor membaca 32 bit awal sebagai panjang pesan. Untuk contoh Kawung, panjangnya satu byte. Delapan bit berikutnya membentuk 01000001, yang dibaca sebagai A. Jika pasangan terakhir punya sisa ruang, header membantu ekstraktor mengabaikan bit pengisi.</p><MessageTrace/></section>
-      <ResearchResults/>
-      <a href="/">Coba pada converter ↗</a>
-      </article></div>
-    </main>
-  </div>;
+function parseSlideFromHash(hash: string): number {
+  const match = /^#slide-(\d+)$/.exec(hash.trim());
+  if (!match) return 0;
+  const num = Number(match[1]);
+  if (Number.isInteger(num) && num >= 1 && num <= TOTAL_SLIDES) {
+    return num - 1;
+  }
+  return 0;
 }
 
-function ResearchResults() {
-  return <section id="eksperimen"><h2>Apa yang ditunjukkan eksperimen?</h2>
-    <p>Tim membandingkan tiga skema pada 45 PNG RGB berukuran 512 × 512, masing-masing 15 citra Parang, Kawung, dan Megamendung. Pesan uji berukuran 10, 50, 100 KiB dan kapasitas penuh. Pada 50 dan 100 KiB pesan melampaui kapasitas Skema 1. Pada kapasitas penuh, jumlah byte mengikuti kemampuan setiap skema.</p>
-    <dl><dt>Berapa banyak ruang yang tersedia?</dt><dd>Jumlahkan t semua pasangan dan kanal aktif untuk memperoleh kapasitas bruto C dalam bit. Kapasitas pesan dalam byte adalah ⌊C/8⌋ − 4 jika header muat. Laju kapasitas bpp = C / (tinggi × lebar). Pada Kawung, rata-rata kapasitas bruto Skema 3 mencapai 5,23 bpp. Pada 45 citra, korelasi proporsi area tepi dengan bpp Skema 3 mencapai r = 0,9574.</dd>
-    <dt>Seberapa besar perubahan gambar?</dt><dd>MSE adalah rata-rata kuadrat selisih intensitas asli dan hasil. PSNR mengubah besarnya galat menjadi desibel. Pada kanal yang sama, PSNR lebih tinggi berarti galat lebih kecil.<code className="equation">MSE = Σ (asli − hasil)² / jumlah nilai<br/>PSNR = 10 log₁₀(255² / MSE)</code>SSIM membandingkan kecerahan, kontras, dan struktur lokal. Nilai mendekati 1 menunjukkan kemiripan tinggi. Paper menghitungnya pada kanal RGB dan luminansi Y.</dd>
-    <dt>Apakah pesan kembali utuh?</dt><dd>BER = (jumlah bit salah / jumlah bit pesan) × 100%. Dalam pengujian yang muat, BER mencapai 0%. Angka ini mengukur pemulihan pesan dari PNG hasil.</dd></dl>
-    <table><caption>Rata-rata 15 citra Kawung pada payload 10 KiB</caption><thead><tr><th>Skema</th><th>PSNR hijau (dB)</th><th>PSNR RGB (dB)</th><th>BER</th></tr></thead><tbody>{[['1','50,69','52,50'],['2','52,50','52,51'],['3','53,09','51,95']].map(([scheme,g,rgb]) => <tr key={scheme}><th>{scheme}</th><td>{g}</td><td>{rgb}</td><td>0%</td></tr>)}</tbody></table>
-    <p>Dibanding Skema 2, Skema 3 menaikkan PSNR hijau pada contoh uji ini, sedangkan PSNR RGB turun. Hasil tersebut memperlihatkan konsekuensi pilihan tabel untuk melindungi hijau.</p>
-    <TextureResults/>
-    <a href="https://github.com/GibranMaulana/Adaptive-Batik-PVDM/blob/feat/demo/paper/main.tex">Baca metode dan tabel hasil dalam laporan ↗</a>
-  </section>;
+export function HowItWorks() {
+  const [currentSlide, setCurrentSlide] = useState<number>(() =>
+    parseSlideFromHash(typeof window !== 'undefined' ? window.location.hash : ''),
+  );
+  const [replayCount, setReplayCount] = useState<number>(0);
+
+  const stageRef = useRef<HTMLDivElement>(null);
+  const touchStartX = useRef<number | null>(null);
+  const touchStartY = useRef<number | null>(null);
+
+  const slide = SLIDES[currentSlide] ?? SLIDES[0];
+
+  const goToSlide = useCallback((index: number) => {
+    const clamped = Math.max(0, Math.min(TOTAL_SLIDES - 1, index));
+    setCurrentSlide(clamped);
+  }, []);
+
+  const nextSlide = useCallback(() => {
+    setCurrentSlide((prev) => Math.min(TOTAL_SLIDES - 1, prev + 1));
+  }, []);
+
+  const prevSlide = useCallback(() => {
+    setCurrentSlide((prev) => Math.max(0, prev - 1));
+  }, []);
+
+  // Sync URL hash with current slide
+  useEffect(() => {
+    const targetHash = `#slide-${currentSlide + 1}`;
+    if (window.location.hash !== targetHash) {
+      window.history.replaceState(null, '', targetHash);
+    }
+  }, [currentSlide]);
+
+  // Listen to browser hashchange
+  useEffect(() => {
+    const onHashChange = () => {
+      setCurrentSlide(parseSlideFromHash(window.location.hash));
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // Keyboard navigation
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const isInteractive =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable;
+      if (isInteractive) return;
+
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        nextSlide();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        prevSlide();
+      } else if (e.key === ' ') {
+        if (target?.tagName !== 'BUTTON' && target?.tagName !== 'A') {
+          e.preventDefault();
+          nextSlide();
+        }
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        goToSlide(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        goToSlide(TOTAL_SLIDES - 1);
+      } else if (e.key >= '1' && e.key <= '8') {
+        e.preventDefault();
+        goToSlide(Number(e.key) - 1);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [goToSlide, nextSlide, prevSlide]);
+
+  // Animate editorial text column on slide change
+  useGSAP(
+    () => {
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const tl = gsap.timeline({ defaults: { ease: 'power3.out' } });
+
+      tl.fromTo(
+        '.deck-text-reveal',
+        { autoAlpha: 0, y: 14 },
+        { autoAlpha: 1, y: 0, duration: 0.42, stagger: 0.06 },
+      );
+
+      if (reduce) {
+        tl.progress(1);
+      }
+    },
+    { scope: stageRef, dependencies: [currentSlide] },
+  );
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) return;
+    touchStartX.current = e.touches[0].clientX;
+    touchStartY.current = e.touches[0].clientY;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (touchStartX.current === null || touchStartY.current === null) return;
+    const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
+    const endY = e.changedTouches[0]?.clientY ?? touchStartY.current;
+    const dx = endX - touchStartX.current;
+    const dy = endY - touchStartY.current;
+    touchStartX.current = null;
+    touchStartY.current = null;
+
+    if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      if (dx < 0) {
+        nextSlide();
+      } else {
+        prevSlide();
+      }
+    }
+  };
+
+  const renderVisual = () => {
+    switch (slide.id) {
+      case 1:
+        return <Slide1Visual replayCount={replayCount} />;
+      case 2:
+        return <Slide2Visual replayCount={replayCount} />;
+      case 3:
+        return <Slide3Visual replayCount={replayCount} />;
+      case 4:
+        return <Slide4Visual replayCount={replayCount} />;
+      case 5:
+        return <Slide5Visual replayCount={replayCount} />;
+      case 6:
+        return <Slide6Visual replayCount={replayCount} />;
+      case 7:
+        return <Slide7Visual replayCount={replayCount} />;
+      case 8:
+        return <Slide8Visual replayCount={replayCount} />;
+      default:
+        return null;
+    }
+  };
+
+  const slideNumStr = String(currentSlide + 1).padStart(2, '0');
+  const totalStr = String(TOTAL_SLIDES).padStart(2, '0');
+
+  return (
+    <div
+      lang="id"
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      className="min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden flex flex-col bg-[#F6F4EF] text-[#111110]"
+    >
+      {/* Top Bar */}
+      <header className="shrink-0 border-b border-[#E4DFD3] bg-[#FDFCF9]/90 backdrop-blur-sm px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 sm:gap-5 min-w-0">
+          <a
+            href="/"
+            className="font-editorial text-xl tracking-tight text-[#111110] hover:text-[#9A6B2F] transition-colors shrink-0"
+          >
+            BATIK PVDM
+          </a>
+          <span className="hidden sm:inline-block h-4 w-px bg-[#E4DFD3]" aria-hidden="true" />
+          <div className="font-mono-tabular text-xs text-[#6B665C] truncate">
+            <span className="font-semibold text-[#111110]">
+              {slideNumStr} / {totalStr}
+            </span>
+            <span className="mx-1.5">·</span>
+            <span>{slide.chapter}</span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => setReplayCount((c) => c + 1)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#E4DFD3] bg-[#F6F4EF] hover:border-[#9A6B2F] hover:text-[#9A6B2F] px-3 py-1.5 text-xs font-medium text-[#111110] transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Ulangi Animasi</span>
+          </button>
+
+          <a
+            href="/"
+            className="inline-flex items-center gap-1 rounded-full bg-[#111110] hover:bg-[#9A6B2F] text-[#FDFCF9] px-3.5 py-1.5 text-xs font-medium transition-colors"
+          >
+            <span>Buka Converter</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </a>
+        </div>
+      </header>
+
+      {/* Main Split Stage */}
+      <main
+        ref={stageRef}
+        className="flex-1 min-h-0 max-w-7xl w-full mx-auto px-4 sm:px-8 py-5 lg:py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center"
+      >
+        {/* Left Editorial Column */}
+        <section
+          aria-live="polite"
+          className="lg:col-span-5 flex flex-col justify-center gap-4 min-w-0"
+        >
+          <div className="deck-text-reveal inline-flex items-center gap-2 self-start rounded-full border border-[#9A6B2F]/30 bg-[#9A6B2F]/8 px-3 py-1 text-[11px] font-mono-tabular uppercase tracking-wider text-[#9A6B2F] font-semibold">
+            <span>Bab {slideNumStr}</span>
+            <span>·</span>
+            <span>{slide.chapter}</span>
+          </div>
+
+          <h1 className="deck-text-reveal font-editorial text-3xl sm:text-4xl lg:text-[42px] leading-[1.08] tracking-tight text-[#111110]">
+            {slide.title}
+          </h1>
+
+          <p className="deck-text-reveal text-sm sm:text-[15px] leading-relaxed text-[#111110]/90 font-medium">
+            {slide.lead}
+          </p>
+
+          <p className="deck-text-reveal text-xs sm:text-[13.5px] leading-relaxed text-[#6B665C]">
+            {slide.detail}
+          </p>
+
+          {slide.equation && (
+            <div className="deck-text-reveal rounded-xl border border-[#E4DFD3] bg-[#FDFCF9] px-3.5 py-2.5 font-mono-tabular text-xs sm:text-[13px] text-[#111110] font-semibold shadow-2xs">
+              {slide.equation}
+            </div>
+          )}
+
+          <div className="deck-text-reveal flex flex-wrap gap-1.5 pt-1">
+            {slide.pills.map((pill) => (
+              <span
+                key={pill}
+                className="rounded-full border border-[#E4DFD3] bg-[#FDFCF9] px-2.5 py-1 text-[11px] font-mono-tabular text-[#6B665C]"
+              >
+                {pill}
+              </span>
+            ))}
+          </div>
+        </section>
+
+        {/* Right GSAP Visual Stage */}
+        <section
+          aria-label={`Visualisasi interaktif ${slide.chapter}`}
+          className="lg:col-span-7 w-full h-full min-h-[320px] lg:max-h-[calc(100dvh-165px)] rounded-3xl border border-[#E4DFD3] bg-[#FDFCF9]/65 p-4 sm:p-6 shadow-xs flex items-center justify-center overflow-y-auto gallery-scroll"
+        >
+          {renderVisual()}
+        </section>
+      </main>
+
+      {/* Bottom Control Dock */}
+      <footer className="shrink-0 border-t border-[#E4DFD3] bg-[#FDFCF9]/90 backdrop-blur-sm px-4 sm:px-8 py-3 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={prevSlide}
+          disabled={currentSlide === 0}
+          className="inline-flex items-center gap-1.5 rounded-full border border-[#E4DFD3] bg-[#F6F4EF] px-3.5 py-1.5 text-xs font-medium text-[#111110] hover:border-[#9A6B2F] disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Sebelumnya</span>
+        </button>
+
+        {/* Progress Dots & Keyboard Hint */}
+        <div className="flex items-center gap-3">
+          <nav aria-label="Navigasi slide" className="flex items-center gap-1.5">
+            {SLIDES.map((s, idx) => {
+              const active = idx === currentSlide;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => goToSlide(idx)}
+                  title={`${String(idx + 1).padStart(2, '0')} · ${s.chapter}`}
+                  aria-label={`Slide ${idx + 1}: ${s.chapter}`}
+                  aria-current={active ? 'step' : undefined}
+                  className={`h-2.5 rounded-full transition-all cursor-pointer ${
+                    active
+                      ? 'w-7 bg-[#9A6B2F]'
+                      : 'w-2.5 bg-[#E4DFD3] hover:bg-[#9A6B2F]/50'
+                  }`}
+                />
+              );
+            })}
+          </nav>
+
+          <span className="hidden md:inline-flex items-center gap-1 text-[11px] font-mono-tabular text-[#6B665C] pl-2 border-l border-[#E4DFD3]">
+            <kbd className="px-1.5 py-0.5 rounded bg-[#F6F4EF] border border-[#E4DFD3] text-[10px]">
+              ←
+            </kbd>
+            <kbd className="px-1.5 py-0.5 rounded bg-[#F6F4EF] border border-[#E4DFD3] text-[10px]">
+              →
+            </kbd>
+            <kbd className="px-1.5 py-0.5 rounded bg-[#F6F4EF] border border-[#E4DFD3] text-[10px]">
+              Space
+            </kbd>
+          </span>
+        </div>
+
+        {currentSlide < TOTAL_SLIDES - 1 ? (
+          <button
+            type="button"
+            onClick={nextSlide}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#111110] hover:bg-[#9A6B2F] text-[#FDFCF9] px-4 py-1.5 text-xs font-medium transition-colors cursor-pointer"
+          >
+            <span className="hidden sm:inline">Berikutnya</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        ) : (
+          <a
+            href="/"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#15803D] hover:bg-[#166534] text-white px-4 py-1.5 text-xs font-semibold transition-colors"
+          >
+            <span>Coba Live Converter</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </a>
+        )}
+      </footer>
+    </div>
+  );
 }
