@@ -31,3 +31,6 @@ demo/frontend/dist/
 demo/frontend/.vite/
 demo/backend/.venv/
 
+# Archives
+*.zip
+
