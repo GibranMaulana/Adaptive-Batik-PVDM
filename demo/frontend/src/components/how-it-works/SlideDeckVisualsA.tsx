@@ -47,7 +47,7 @@ export function Slide1Visual({ replayCount }: VisualProps) {
         tl.progress(1);
       }
     },
-    { scope: rootRef, dependencies: [replayCount] },
+    { scope: rootRef, dependencies: [replayCount], revertOnUpdate: true },
   );
 
   const pillars = [
@@ -178,7 +178,7 @@ export function Slide2Visual({ replayCount }: VisualProps) {
         tl.progress(1);
       }
     },
-    { scope: rootRef, dependencies: [replayCount] },
+    { scope: rootRef, dependencies: [replayCount], revertOnUpdate: true },
   );
 
   const utf8Bits = ['0', '1', '0', '0', '0', '0', '0', '1'];
@@ -305,13 +305,13 @@ export function Slide3Visual({ replayCount }: VisualProps) {
         tl.progress(1);
       }
     },
-    { scope: rootRef, dependencies: [replayCount] },
+    { scope: rootRef, dependencies: [replayCount], revertOnUpdate: true },
   );
 
   const pairs = [
-    { label: 'Pasangan 0', cols: 'Kol 0–1', p: 142, q: 148 },
-    { label: 'Pasangan 1', cols: 'Kol 2–3', p: 155, q: 162 },
-    { label: 'Pasangan 2', cols: 'Kol 4–5', p: 169, q: 174 },
+    { label: 'Pasangan 0', cols: 'Kol 0–1', p: 219, q: 201 },
+    { label: 'Pasangan 1', cols: 'Kol 2–3', p: 203, q: 185 },
+    { label: 'Pasangan 2', cols: 'Kol 4–5', p: 155, q: 158 },
     { label: 'Pasangan 3 (Kawung)', cols: 'Kol 6–7', p: 178, q: 220, highlight: true },
   ];
 
@@ -425,7 +425,7 @@ export function Slide4Visual({ replayCount }: VisualProps) {
         tl.progress(1);
       }
     },
-    { scope: rootRef, dependencies: [replayCount] },
+    { scope: rootRef, dependencies: [replayCount], revertOnUpdate: true },
   );
 
   const hvsChannels = [
@@ -435,7 +435,7 @@ export function Slide4Visual({ replayCount }: VisualProps) {
       barColor: 'bg-[#15803D]',
       textColor: 'text-[#15803D]',
       tableLabel: '7-Level Protektif',
-      ranges: 'Rentang sempit di area halus (mulai w=2) agar noise minimal.',
+      ranges: 'Rentang sempit di area halus (mulai [0, 3], w=4, t=2 bit) agar noise minimal.',
     },
     {
       name: 'Merah (R) · Bobot 29,9%',
@@ -505,7 +505,7 @@ export function Slide4Visual({ replayCount }: VisualProps) {
             Kontras Skema 1 (Pixel Indicator):
           </span>
           <span className="text-xs text-[#6B665C] ml-1.5">
-            Indikator LSB 00 / 11 membuat <strong className="text-[#111110]">&gt;83%</strong> piksel dilewati.
+            Indikator LSB 00/11 &amp; 1 kanal aktif membuat <strong className="text-[#111110]">&gt;83%</strong> kapasitas kanal terbuang.
           </span>
         </div>
         <span className="shrink-0 font-mono-tabular text-[11px] px-2 py-0.5 rounded-full bg-[#B45309] text-white font-semibold">

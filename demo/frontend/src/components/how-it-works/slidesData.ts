@@ -48,7 +48,7 @@ export const SLIDES: SlideSpec[] = [
     title: 'Wawasan HVS (ITU-R BT.601-7) & 3 Skema RGB',
     lead: 'Sistem penglihatan manusia (HVS) paling peka terhadap kanal Hijau (58,7%) dan paling toleran terhadap kanal Biru (11,4%).',
     detail:
-      'Skema 1 (Pixel Indicator) melewatkan >83% pasangan karena aturan indikator LSB. Skema 2 memakai 6 rentang simetris di semua kanal. Skema 3 memanfaatkan bobot luminansi ITU-R BT.601-7 dengan tabel asimetris: Hijau 7-level protektif, Merah 6-level standar, dan Biru 5-level ekspansif.',
+      'Skema 1 (Pixel Indicator) menyisakan >83% kapasitas kanal tak terpakai karena indikator LSB melewatkan ~50% pasangan dan hanya mengaktifkan 1 dari 3 kanal. Skema 2 memakai 6 rentang simetris di semua kanal. Skema 3 memanfaatkan bobot luminansi ITU-R BT.601-7 dengan tabel asimetris: Hijau 7-level protektif, Merah 6-level standar, dan Biru 5-level ekspansif.',
     pills: [
       'Hijau 58,7% · 7-Level',
       'Merah 29,9% · 6-Level',

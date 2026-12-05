@@ -51,7 +51,7 @@ export function Slide5Visual({ replayCount }: VisualProps) {
         tl.progress(1);
       }
     },
-    { scope: rootRef, dependencies: [replayCount] },
+    { scope: rootRef, dependencies: [replayCount], revertOnUpdate: true },
   );
 
   const beats = [
@@ -186,7 +186,7 @@ export function Slide6Visual({ replayCount }: VisualProps) {
         tl.progress(1);
       }
     },
-    { scope: rootRef, dependencies: [replayCount] },
+    { scope: rootRef, dependencies: [replayCount], revertOnUpdate: true },
   );
 
   return (
@@ -303,7 +303,7 @@ export function Slide7Visual({ replayCount }: VisualProps) {
         tl.progress(1);
       }
     },
-    { scope: rootRef, dependencies: [replayCount] },
+    { scope: rootRef, dependencies: [replayCount], revertOnUpdate: true },
   );
 
   const steps = [
@@ -398,7 +398,7 @@ export function Slide8Visual({ replayCount }: VisualProps) {
       const reduce = shouldReduceMotion();
       const tl = gsap.timeline({ defaults: { ease: 'power3.out' } });
 
-      const counter = { val: 0 };
+      const counter = { low: 0, high: 0 };
       tl.fromTo(
         '.s8-card',
         { autoAlpha: 0, y: 12 },
@@ -407,12 +407,13 @@ export function Slide8Visual({ replayCount }: VisualProps) {
         .to(
           counter,
           {
-            val: 566,
+            low: 519,
+            high: 566,
             duration: 0.9,
             ease: 'power2.out',
             onUpdate: () => {
               if (capRef.current) {
-                capRef.current.textContent = `+519%–${Math.round(counter.val)}%`;
+                capRef.current.textContent = `+${Math.round(counter.low)}%–${Math.round(counter.high)}%`;
               }
             },
           },
@@ -429,7 +430,7 @@ export function Slide8Visual({ replayCount }: VisualProps) {
         tl.progress(1);
       }
     },
-    { scope: rootRef, dependencies: [replayCount] },
+    { scope: rootRef, dependencies: [replayCount], revertOnUpdate: true },
   );
 
   const metrics = [
@@ -458,8 +459,8 @@ export function Slide8Visual({ replayCount }: VisualProps) {
 
   const bars = [
     { name: 'Skema 3 · HVS Asimetris', pct: '100%', val: '5,23 bpp', color: 'bg-[#15803D]' },
-    { name: 'Skema 2 · RGB Simetris', pct: '88%', val: '4,60 bpp', color: 'bg-[#9A6B2F]' },
-    { name: 'Skema 1 · Pixel Indicator', pct: '16%', val: '0,81 bpp', color: 'bg-[#B45309]' },
+    { name: 'Skema 2 · RGB Simetris', pct: '98%', val: '5,13 bpp', color: 'bg-[#9A6B2F]' },
+    { name: 'Skema 1 · Pixel Indicator', pct: '16%', val: '0,84 bpp', color: 'bg-[#B45309]' },
   ];
 
   return (

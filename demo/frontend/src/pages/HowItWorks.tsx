@@ -91,7 +91,7 @@ export function HowItWorks() {
         e.preventDefault();
         prevSlide();
       } else if (e.key === ' ') {
-        if (target?.tagName !== 'BUTTON' && target?.tagName !== 'A') {
+        if (!target?.closest('button, a')) {
           e.preventDefault();
           nextSlide();
         }
@@ -127,7 +127,7 @@ export function HowItWorks() {
         tl.progress(1);
       }
     },
-    { scope: stageRef, dependencies: [currentSlide] },
+    { scope: stageRef, dependencies: [currentSlide], revertOnUpdate: true },
   );
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
