@@ -44,9 +44,9 @@ export const SLIDES: SlideSpec[] = [
     id: 5,
     chapter: 'Penyisipan & Perbandingan',
     title: 'Penyisipan PVDM & Bandingkan Cover vs. Stego',
-    lead: 'Pada kanal Merah, selisih d = 42 membuka 5 bit kapasitas. Sisa bagi digeser dari 14 ke target 16 dengan membagi +2 rata menjadi (+1, +1) yang tak kasat mata.',
-    formulaLabel: 'Verifikasi Modulus',
-    formula: '(179 + 221) mod 32 = 16 = 10000₂',
+    lead: 'FREM adalah sisa bagi jumlah piksel (P + Q) mod 2ᵗ, sedangkan b adalah nilai desimal dari t bit pesan. Jarak terpendek m = |FREM − b| dibagi rata (+1, +1) ke kedua piksel agar d tetap dan distorsi minimal.',
+    formulaLabel: 'Rumus Pergeseran PVDM',
+    formula: "FREM = (P+Q) mod 2ᵗ · m = |FREM − b| · P' = P+⌈m/2⌉, Q' = Q+⌊m/2⌋",
   },
   {
     id: 6,
