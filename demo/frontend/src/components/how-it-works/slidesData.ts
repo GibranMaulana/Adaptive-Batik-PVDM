@@ -26,6 +26,14 @@ export const SLIDES: SlideSpec[] = [
   },
   {
     id: 3,
+    chapter: 'Dari Selisih ke Kapasitas',
+    title: 'Menghitung d, Tabel Rentang, w, & t',
+    lead: 'Dari dua intensitas piksel bertetangga (P, Q), kita hitung selisih d = |P − Q|, lalu mencocokkannya ke Tabel Rentang untuk menentukan lebar interval w dan jumlah bit t yang boleh disisipkan.',
+    formulaLabel: 'Rumus Kapasitas PVDM',
+    formula: 'd = |P − Q|  →  w = u − l + 1  →  t = ⌊log₂(w)⌋',
+  },
+  {
+    id: 4,
     chapter: 'Tabel Asimetris HVS',
     title: 'Area Halus vs. Tepi Motif (Tabel Asimetris HVS)',
     lead: 'Mata manusia paling peka terhadap Hijau (58,7%) dan paling toleran terhadap Biru (11,4%). Area tepi motif menampung jauh lebih banyak bit daripada area halus.',
@@ -33,7 +41,7 @@ export const SLIDES: SlideSpec[] = [
     formula: 'Y = 0,299R + 0,587G + 0,114B',
   },
   {
-    id: 4,
+    id: 5,
     chapter: 'Penyisipan & Perbandingan',
     title: 'Penyisipan PVDM & Bandingkan Cover vs. Stego',
     lead: 'Pada kanal Merah, selisih d = 42 membuka 5 bit kapasitas. Sisa bagi digeser dari 14 ke target 16 dengan membagi +2 rata menjadi (+1, +1) yang tak kasat mata.',
@@ -41,7 +49,7 @@ export const SLIDES: SlideSpec[] = [
     formula: '(179 + 221) mod 32 = 16 = 10000₂',
   },
   {
-    id: 5,
+    id: 6,
     chapter: 'Penjaga Batas Warna',
     title: 'Penjaga Batas Warna (FOBP & Sub-Range Guard)',
     lead: 'FOBP mencegah intensitas piksel keluar dari [0, 255], sedangkan Sub-Range Guard menjaga selisih stego tetap berada di rentang kuantisasi asalnya.',
@@ -49,11 +57,11 @@ export const SLIDES: SlideSpec[] = [
     formula: 'FOBP: (−1, 0) ⇒ (1, 2)   |   Guard: (104, 101) ⇒ (105, 100)',
   },
   {
-    id: 6,
+    id: 7,
     chapter: 'Ekstraksi Buta',
     title: 'Ekstraksi Buta (Stego PNG → Zoom Piksel → Pesan Utuh)',
     lead: 'Penerima cukup membuka berkas Stego PNG lossless tanpa citra cover asli. Selisih |P′ − Q′| memberi jumlah bit t, lalu (P′ + Q′) mod 2ᵗ memulihkan pesan 100% utuh.',
     formulaLabel: 'Pemulihan Tanpa Cover',
-    formula: "(179 + 221) mod 2⁵ = 16 → 01000001₂ = \"A\" (BER = 0,0%)",
+    formula: '(179 + 221) mod 2⁵ = 16 → 01000001₂ = "A" (BER = 0,0%)',
   },
 ];

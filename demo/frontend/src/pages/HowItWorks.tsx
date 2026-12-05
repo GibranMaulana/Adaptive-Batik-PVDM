@@ -8,6 +8,7 @@ import {
   Slide2Visual,
   Slide3Visual,
 } from '../components/how-it-works/SlideDeckVisualsA';
+import { SlideRangeLookupVisual } from '../components/how-it-works/SlideRangeLookupVisual';
 import {
   Slide4Visual,
   Slide5Visual,
@@ -99,7 +100,7 @@ export function HowItWorks() {
       } else if (e.key === 'End') {
         e.preventDefault();
         goToSlide(TOTAL_SLIDES - 1);
-      } else if (e.key >= '1' && e.key <= '6') {
+      } else if (e.key >= '1' && e.key <= '7') {
         e.preventDefault();
         goToSlide(Number(e.key) - 1);
       }
@@ -159,12 +160,14 @@ export function HowItWorks() {
       case 2:
         return <Slide2Visual replayCount={replayCount} />;
       case 3:
-        return <Slide3Visual replayCount={replayCount} />;
+        return <SlideRangeLookupVisual key={`s3-${replayCount}`} replayCount={replayCount} />;
       case 4:
-        return <Slide4Visual replayCount={replayCount} />;
+        return <Slide3Visual replayCount={replayCount} />;
       case 5:
-        return <Slide5Visual replayCount={replayCount} />;
+        return <Slide4Visual replayCount={replayCount} />;
       case 6:
+        return <Slide5Visual replayCount={replayCount} />;
+      case 7:
         return <Slide6Visual replayCount={replayCount} />;
       default:
         return null;
