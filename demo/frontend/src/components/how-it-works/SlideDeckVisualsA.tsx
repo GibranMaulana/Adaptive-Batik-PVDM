@@ -406,7 +406,7 @@ export function Slide3Visual({ replayCount }: VisualProps) {
           </div>
 
           <div className="text-[11px] font-mono-tabular text-[#9A6B2F] font-semibold">
-            Kontras tinggi: d = 42 di semua kanal
+            Kontras tinggi: d_R=42, d_G=44, d_B=37
           </div>
 
           <div className="flex-1 rounded-xl border border-[#9A6B2F]/30 bg-[#9A6B2F]/8 p-3 flex flex-col justify-center">

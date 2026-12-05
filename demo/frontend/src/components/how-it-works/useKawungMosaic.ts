@@ -34,9 +34,8 @@ export function useKawungMosaic(size = 12): string[] {
   useEffect(() => {
     let cancelled = false;
     const img = new Image();
-    img.src = kawungGuide;
 
-    img.onload = () => {
+    const extract = () => {
       if (cancelled) return;
       try {
         const canvas = document.createElement('canvas');
@@ -60,8 +59,20 @@ export function useKawungMosaic(size = 12): string[] {
       }
     };
 
+    img.onload = extract;
+    img.onerror = () => {
+      // Keep graceful fallback mosaic if image fails to load.
+    };
+    img.src = kawungGuide;
+
+    if (img.complete && img.naturalWidth > 0) {
+      extract();
+    }
+
     return () => {
       cancelled = true;
+      img.onload = null;
+      img.onerror = null;
     };
   }, [size]);
 

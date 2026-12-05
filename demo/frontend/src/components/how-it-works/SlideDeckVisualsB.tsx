@@ -50,8 +50,8 @@ export function Slide4Visual({ replayCount }: VisualProps) {
     { scope: rootRef, dependencies: [replayCount], revertOnUpdate: true },
   );
 
-  // In ×20 Diff mode, amplify the +1 Red shift by ×20 (+20 R) on a neutral dark canvas
-  // so the presenter can visually demonstrate where the +1 shift landed.
+  // In ×20 Diff mode, amplify the (+1, 0, 0) channel delta by ×20 (+20 R, +0 G, +0 B)
+  // over the Cover color so the presenter can visually demonstrate where the +1 shift landed.
   const stegoPColor =
     diffMode === 'normal' ? 'rgb(179, 131, 80)' : 'rgb(198, 131, 80)';
   const stegoQColor =
@@ -73,7 +73,7 @@ export function Slide4Visual({ replayCount }: VisualProps) {
         <div className="relative h-3 rounded-full bg-[#F6F4EF] border border-[#E4DFD3] overflow-hidden">
           <div
             className="s4-shift-fill h-full rounded-full bg-gradient-to-r from-[#9A6B2F] to-[#15803D]"
-            style={{ width: '52%' }}
+            style={{ width: '50%' }}
           />
         </div>
       </div>
@@ -144,7 +144,7 @@ export function Slide4Visual({ replayCount }: VisualProps) {
               Citra Stego {diffMode === 'diff20' ? '(Lensa ×20)' : '(+1, +1)'}
             </span>
             <span className="text-[10.5px] font-mono-tabular text-[#15803D] font-semibold">
-              R′ = (179, 221)
+              {diffMode === 'diff20' ? '|ΔR|×20 = 20 · ΔG = 0 · ΔB = 0' : 'R′ = (179, 221)'}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-2">
