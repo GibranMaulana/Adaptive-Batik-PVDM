@@ -6,6 +6,16 @@ Research & implementation workspace for Digital Image Processing (*Pengolahan Ci
 
 ---
 
+## Interactive Web Demo
+
+An interactive full-stack workbench for comparing Schemes 1, 2, and 3 (live embedding, HVS telemetry, 16×16 block inspection, and blind stego PNG extraction) lives in [`demo/`](demo/README.md):
+
+- **Deployment Stack:** Zero-cost split production setup — FastAPI Docker backend on **Render (Free Web Service)** + React/Vite SPA frontend on **Vercel (Hobby)**.
+- **Live API Health Endpoint:** [`https://adaptive-batik-pvdm.onrender.com/api/health`](https://adaptive-batik-pvdm.onrender.com/api/health)
+- **Setup & Deployment Guide:** See [`demo/README.md`](demo/README.md) for local development (`uv` + Vite) and Render + Vercel deployment instructions.
+
+---
+
 ## Repository Structure
 
 ```text
