@@ -62,6 +62,40 @@ From the repository root, run the full pytest suite (existing core tests + demo 
 uv run --project demo/backend --with pytest pytest -v --tb=short
 ```
 
+## Zero-Cost Production Deployment (Hugging Face Spaces + Vercel)
+
+The demo is configured for a split zero-cost production deployment: the **FastAPI backend** runs in Docker on **Hugging Face Spaces**, and the **React/Vite frontend** runs as a static SPA on **Vercel**.
+
+### 1. Backend — Hugging Face Spaces (Docker SDK)
+
+1. Create a new Space on [Hugging Face Spaces](https://huggingface.co/spaces) with **SDK: Docker** (Blank template, CPU Basic free tier).
+2. Add the following configuration to your GitHub repository (**Settings → Secrets and variables → Actions**):
+   - **Secret `HF_TOKEN`**: Hugging Face Access Token with **Write** permission.
+   - **Variable (or Secret) `HF_SPACE_REPO`**: Target Space identifier in `username/space-name` format (e.g., `alice/adaptive-batik-pvdm-api`).
+3. Push to `main` or `feat/demo` (or trigger **Actions → Sync Backend to Hugging Face Spaces → Run workflow** manually). The workflow (`.github/workflows/sync-hf-space.yml`) stages `Dockerfile`, `.dockerignore`, `src/`, `data/batik_512/`, `demo/backend/`, and a Space-only `README.md` with Docker SDK YAML frontmatter (`sdk: docker`, `app_port: 7860`) without mutating the GitHub repo's `README.md`.
+4. Verify the deployed Space URL (`https://<user>-<space>.hf.space`):
+   - `GET /` returns HTTP `200` with service metadata.
+   - `GET /api/health` returns `{"status":"ok",...}`.
+
+#### Optional Hugging Face Space Environment Variables
+
+Configure these under **Space Settings → Variables and secrets** if you need custom CORS rules:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated list of explicitly allowed frontend origins (add custom domains here). |
+| `CORS_ORIGIN_REGEX` | `https://.*\.vercel\.app` | Regex for allowed origins (enables Vercel preview & production deployments out of the box). Set to empty string `""` to disable regex matching. |
+
+### 2. Frontend — Vercel
+
+1. Import this GitHub repository into [Vercel](https://vercel.com/new).
+2. Configure the project settings:
+   - **Root Directory:** `demo/frontend`
+   - **Framework Preset:** `Vite` (SPA rewrites for `/how-it-works` and `/test` are handled automatically by `demo/frontend/vercel.json`)
+3. Add the environment variable:
+   - `VITE_API_BASE_URL=https://<user>-<space>.hf.space` (omit any trailing slash)
+4. Deploy. All `/api/*` requests and Batik sample image URLs will automatically target the Hugging Face Spaces backend.
+
 ## Roadmap & Tracked GitHub Issues
 
 - **Issue #13 (DEMO PHASE 1):** Backend implementation — Batik cover gallery catalog (`GET /api/samples`), 3-scheme PVDM embedding & diff heatmap generation (`POST /api/embed`), and blind stego PNG extraction (`POST /api/extract`).

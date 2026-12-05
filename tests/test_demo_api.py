@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from demo.backend.app import app
+from demo.backend.app import app, create_app
 from demo.backend.service import (
     _INSPECT_CACHE,
     _INSPECT_CACHE_LOCK,
@@ -48,6 +48,17 @@ def _png_from_result(result: dict, key: str) -> Image.Image:
         return image.copy()
 
 
+def test_root_endpoint_returns_200_metadata():
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "service": "Adaptive Batik PVDM Demo API",
+        "docs": "/docs",
+        "health": "/api/health",
+    }
+
+
 def test_health_endpoint_returns_200_ok():
     response = client.get("/api/health")
     assert response.status_code == 200
@@ -78,6 +89,94 @@ def test_cors_allows_vite_dev_origins(origin: str):
     )
     assert preflight.status_code == 200
     assert preflight.headers.get("access-control-allow-origin") == origin
+
+
+def test_default_cors_allows_localhost_and_vercel_and_rejects_unrelated_origin(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    monkeypatch.delenv("CORS_ORIGIN_REGEX", raising=False)
+    default_client = TestClient(create_app())
+
+    for origin in ("http://localhost:5173", "https://my-preview.vercel.app"):
+        response = default_client.get("/api/health", headers={"Origin": origin})
+        assert response.status_code == 200
+        assert response.headers.get("access-control-allow-origin") == origin
+        assert response.headers.get("access-control-allow-credentials") == "true"
+
+        preflight = default_client.options(
+            "/api/embed",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        assert preflight.status_code == 200
+        assert preflight.headers.get("access-control-allow-origin") == origin
+
+    evil_origin = "https://evil.example.com"
+    blocked_get = default_client.get("/api/health", headers={"Origin": evil_origin})
+    assert blocked_get.status_code == 200
+    assert "access-control-allow-origin" not in blocked_get.headers
+
+    blocked_preflight = default_client.options(
+        "/api/embed",
+        headers={
+            "Origin": evil_origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert blocked_preflight.status_code == 400
+    assert "access-control-allow-origin" not in blocked_preflight.headers
+
+
+def test_custom_cors_origins_and_disabled_regex_via_create_app(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv(
+        "CORS_ORIGINS",
+        "https://batik.example.org/ , https://staging.example.org",
+    )
+    monkeypatch.setenv("CORS_ORIGIN_REGEX", "")
+    custom_client = TestClient(create_app())
+
+    for allowed_origin in ("https://batik.example.org", "https://staging.example.org"):
+        response = custom_client.get("/api/health", headers={"Origin": allowed_origin})
+        assert response.status_code == 200
+        assert response.headers.get("access-control-allow-origin") == allowed_origin
+
+        preflight = custom_client.options(
+            "/api/embed",
+            headers={
+                "Origin": allowed_origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        assert preflight.status_code == 200
+        assert preflight.headers.get("access-control-allow-origin") == allowed_origin
+
+    for rejected_origin in (
+        "https://my-preview.vercel.app",
+        "http://localhost:5173",
+        "https://evil.example.com",
+    ):
+        response = custom_client.get("/api/health", headers={"Origin": rejected_origin})
+        assert response.status_code == 200
+        assert "access-control-allow-origin" not in response.headers
+
+        preflight = custom_client.options(
+            "/api/embed",
+            headers={
+                "Origin": rejected_origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        assert preflight.status_code == 400
+        assert "access-control-allow-origin" not in preflight.headers
 
 
 def test_samples_catalog_has_all_45_batik_images_and_capacities():
