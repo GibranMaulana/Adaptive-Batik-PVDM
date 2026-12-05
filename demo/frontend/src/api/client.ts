@@ -10,6 +10,22 @@ import type {
   SchemeName,
 } from './types';
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
+
+export function resolveApiUrl(path: string): string {
+  if (
+    path.startsWith('http://') ||
+    path.startsWith('https://') ||
+    path.startsWith('data:')
+  ) {
+    return path;
+  }
+  if (API_BASE_URL.length > 0) {
+    return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+  }
+  return path;
+}
+
 export class ApiError extends Error {
   status: number;
 
@@ -52,15 +68,22 @@ async function requestJson<T>(input: RequestInfo | URL, init?: RequestInit): Pro
 }
 
 export async function fetchHealth(): Promise<HealthResponse> {
-  return requestJson<HealthResponse>('/api/health');
+  return requestJson<HealthResponse>(resolveApiUrl('/api/health'));
 }
 
 export async function fetchSamples(): Promise<SampleCatalogResponse> {
-  return requestJson<SampleCatalogResponse>('/api/samples');
+  const data = await requestJson<SampleCatalogResponse>(resolveApiUrl('/api/samples'));
+  return {
+    ...data,
+    samples: data.samples.map((sample) => ({
+      ...sample,
+      image_url: resolveApiUrl(sample.image_url),
+    })),
+  };
 }
 
 export async function embedPayload(payload: EmbedRequest): Promise<EmbedResponse> {
-  return requestJson<EmbedResponse>('/api/embed', {
+  return requestJson<EmbedResponse>(resolveApiUrl('/api/embed'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -71,7 +94,7 @@ export async function inspectBlock(
   payload: InspectRequest,
   signal?: AbortSignal,
 ): Promise<InspectResponse> {
-  return requestJson<InspectResponse>('/api/inspect', {
+  return requestJson<InspectResponse>(resolveApiUrl('/api/inspect'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -84,7 +107,7 @@ export async function embedPayloadStream(
   onEvent: (event: EmbedStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch('/api/embed/stream', {
+  const response = await fetch(resolveApiUrl('/api/embed/stream'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(request),
@@ -142,7 +165,7 @@ export async function extractStego(
   if (scheme) {
     formData.append('scheme', scheme);
   }
-  return requestJson<ExtractResponse>('/api/extract', {
+  return requestJson<ExtractResponse>(resolveApiUrl('/api/extract'), {
     method: 'POST',
     body: formData,
   });
