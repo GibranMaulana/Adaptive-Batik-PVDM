@@ -27,6 +27,11 @@ interface ModulusCase {
   rejectedLargeArc: 0 | 1;
   deltaP: number;
   deltaQ: number;
+  ceilHalf: string;
+  floorHalf: string;
+  ceilTarget: string;
+  floorTarget: string;
+  shiftBadge: string;
   pPrime: number;
   qPrime: number;
   dPrime: number;
@@ -58,10 +63,15 @@ const MODULUS_CASES: ModulusCase[] = [
     rejectedLargeArc: 1,
     deltaP: 1,
     deltaQ: 1,
+    ceilHalf: '+1',
+    floorHalf: '+1',
+    ceilTarget: 'P (kecil)',
+    floorTarget: 'Q (besar)',
+    shiftBadge: 'Naik +2 (Genap)',
     pPrime: 179,
     qPrime: 221,
     dPrime: 42,
-    rationale: 'Genap (+2): dibagi rata ⌈2/2⌉ = +1 ke P dan ⌊2/2⌋ = +1 ke Q.',
+    rationale: 'Genap (+2): sama besar, +1 ke P (kecil) & +1 ke Q (besar).',
   },
   {
     id: 'odd',
@@ -81,10 +91,15 @@ const MODULUS_CASES: ModulusCase[] = [
     rejectedLargeArc: 1,
     deltaP: 2,
     deltaQ: 1,
+    ceilHalf: '+2',
+    floorHalf: '+1',
+    ceilTarget: 'P (kecil 178)',
+    floorTarget: 'Q (besar 220)',
+    shiftBadge: 'Naik +3 (Ganjil)',
     pPrime: 180,
     qPrime: 221,
     dPrime: 41,
-    rationale: 'Naik ganjil (+3): piksel kecil P dapat ⌈3/2⌉ = +2 agar d′ tetap rapat.',
+    rationale: 'Naik (+): ⌈3/2⌉ = +2 ke piksel kecil P → P mendekati Q!',
   },
   {
     id: 'wrap',
@@ -104,10 +119,15 @@ const MODULUS_CASES: ModulusCase[] = [
     rejectedLargeArc: 1,
     deltaP: -7,
     deltaQ: -8,
+    ceilHalf: '−8',
+    floorHalf: '−7',
+    ceilTarget: 'Q (besar 220)',
+    floorTarget: 'P (kecil 178)',
+    shiftBadge: 'Turun −15 (Ganjil)',
     pPrime: 171,
     qPrime: 212,
     dPrime: 41,
-    rationale: 'Turun (−15): piksel besar Q dapat ⌈15/2⌉ = −8 agar d′ tetap di [32,63].',
+    rationale: 'Turun (−): ⌈15/2⌉ = −8 dari piksel besar Q → Q mendekati P!',
   },
 ];
 
@@ -135,6 +155,14 @@ function buildArcPath(
   const p1 = polarXY(startVal, r);
   const p2 = polarXY(endVal, r);
   return `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} ${sweep} ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+}
+
+const RULER_MIN = 165;
+const RULER_MAX = 225;
+
+function rulerPct(val: number): string {
+  const clamped = Math.max(RULER_MIN, Math.min(RULER_MAX, val));
+  return `${(((clamped - RULER_MIN) / (RULER_MAX - RULER_MIN)) * 100).toFixed(2)}%`;
 }
 
 function shouldReduceMotion(): boolean {
@@ -178,8 +206,26 @@ export function SlideModulusClockVisual({ replayCount }: VisualProps) {
         .fromTo(
           '.s5c-deriv-card',
           { autoAlpha: 0, y: 10 },
-          { autoAlpha: 1, y: 0, duration: 0.35, stagger: 0.08 },
+          { autoAlpha: 1, y: 0, duration: 0.32, stagger: 0.07 },
           '-=0.45',
+        )
+        .fromTo(
+          '.s5c-fork-branch',
+          { scaleY: 0, autoAlpha: 0 },
+          { scaleY: 1, autoAlpha: 1, transformOrigin: 'top center', duration: 0.3 },
+          '-=0.15',
+        )
+        .fromTo(
+          '.s5c-half-pill',
+          { autoAlpha: 0, y: 6 },
+          { autoAlpha: 1, y: 0, duration: 0.3, stagger: 0.08 },
+          '-=0.15',
+        )
+        .fromTo(
+          '.s5c-ruler-move',
+          { autoAlpha: 0, scale: 0.85 },
+          { autoAlpha: 1, scale: 1, duration: 0.35, stagger: 0.08 },
+          '-=0.15',
         )
         .fromTo(
           '.s5c-compare',
@@ -421,39 +467,108 @@ export function SlideModulusClockVisual({ replayCount }: VisualProps) {
             </div>
           </div>
 
-          {/* Pixel Split Box */}
-          <div className="s5c-deriv-card rounded-xl border border-[#E4DFD3] bg-[#FDFCF9] p-3 shadow-2xs flex flex-col gap-2">
-            <div className="flex items-center justify-between text-[10.5px] font-mono-tabular">
-              <span className="uppercase tracking-wider text-[#6B665C] font-semibold">
-                Pembagian Pergeseran ke (P, Q)
-              </span>
-              <span className="text-[#15803D] font-bold">
-                P′ = {active.pPrime}, Q′ = {active.qPrime}
-              </span>
+          {/* Upgraded Visual Fork & Pixel Movement Ruler */}
+          <div className="s5c-deriv-card rounded-xl border border-[#E4DFD3] bg-[#FDFCF9] p-2.5 shadow-2xs flex flex-col gap-2">
+            {/* Top: Visual Fork (Δ -> ceil & floor halves) */}
+            <div className="flex flex-col items-center">
+              <div className="flex items-center justify-between w-full mb-1">
+                <span className="text-[10px] font-mono-tabular uppercase tracking-wider text-[#6B665C] font-semibold">
+                  Pembagian Pergeseran
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-[#15803D] text-white font-mono-tabular text-[10px] font-bold">
+                  {active.shiftBadge}
+                </span>
+              </div>
+
+              {/* Fork Connector SVG */}
+              <svg
+                viewBox="0 0 220 18"
+                className="s5c-fork-branch w-full max-w-[240px] h-4"
+                aria-hidden="true"
+              >
+                <path
+                  d="M 110 0 L 110 7 M 55 7 L 165 7 M 55 7 L 55 18 M 165 7 L 165 18"
+                  fill="none"
+                  stroke="#9A6B2F"
+                  strokeWidth="1.75"
+                />
+              </svg>
+
+              {/* Two Labeled Halves */}
+              <div className="grid grid-cols-2 gap-2 w-full font-mono-tabular">
+                <div className="s5c-half-pill rounded-lg border border-[#15803D]/35 bg-[#15803D]/8 px-2 py-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[9.5px] text-[#6B665C]">⌈|Δ|/2⌉</span>
+                    <span className="text-xs font-bold text-[#15803D]">{active.ceilHalf}</span>
+                  </div>
+                  <div className="text-[10px] font-semibold text-[#111110] mt-0.5">
+                    → {active.ceilTarget}
+                  </div>
+                </div>
+
+                <div className="s5c-half-pill rounded-lg border border-[#9A6B2F]/35 bg-[#9A6B2F]/8 px-2 py-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[9.5px] text-[#6B665C]">⌊|Δ|/2⌋</span>
+                    <span className="text-xs font-bold text-[#9A6B2F]">{active.floorHalf}</span>
+                  </div>
+                  <div className="text-[10px] font-semibold text-[#111110] mt-0.5">
+                    → {active.floorTarget}
+                  </div>
+                </div>
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 font-mono-tabular text-xs">
-              <div className="rounded-lg bg-[#F6F4EF] border border-[#E4DFD3] px-2.5 py-1.5 flex items-center justify-between">
-                <span>P: 178</span>
-                <span className="px-1.5 py-0.5 rounded bg-[#15803D] text-white text-[10.5px] font-bold">
-                  {fmtDelta(active.deltaP)}
-                </span>
-                <strong>{active.pPrime}</strong>
+            {/* Visual Pixel Movement Ruler (165 ... 225) */}
+            <div className="rounded-lg bg-[#F6F4EF] border border-[#E4DFD3] px-2.5 py-2">
+              <div className="flex justify-between text-[9px] font-mono-tabular text-[#6B665C] mb-1.5">
+                <span>165</span>
+                <span className="text-[#111110] font-medium">{active.rationale}</span>
+                <span>225</span>
               </div>
-              <div className="rounded-lg bg-[#F6F4EF] border border-[#E4DFD3] px-2.5 py-1.5 flex items-center justify-between">
-                <span>Q: 220</span>
-                <span className="px-1.5 py-0.5 rounded bg-[#15803D] text-white text-[10.5px] font-bold">
-                  {fmtDelta(active.deltaQ)}
-                </span>
-                <strong>{active.qPrime}</strong>
+
+              <div className="relative h-6 flex items-center">
+                {/* Base Track */}
+                <div className="w-full h-1.5 rounded-full bg-[#E4DFD3]" />
+
+                {/* Ghost Cover P = 178 & Q = 220 */}
+                <span
+                  title="Cover P = 178"
+                  style={{ left: rulerPct(COVER_P) }}
+                  className="absolute -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-[#6B665C]/40 border border-[#6B665C]"
+                />
+                <span
+                  title="Cover Q = 220"
+                  style={{ left: rulerPct(COVER_Q) }}
+                  className="absolute -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-[#6B665C]/40 border border-[#6B665C]"
+                />
+
+                {/* Animated Stego P' & Q' Markers */}
+                <div
+                  style={{ left: rulerPct(active.pPrime) }}
+                  className="s5c-ruler-move absolute -translate-x-1/2 flex flex-col items-center"
+                >
+                  <span className="px-1.5 py-0.2 rounded bg-[#15803D] text-white font-mono-tabular text-[9px] font-bold shadow-2xs whitespace-nowrap">
+                    P′={active.pPrime}
+                  </span>
+                </div>
+                <div
+                  style={{ left: rulerPct(active.qPrime) }}
+                  className="s5c-ruler-move absolute -translate-x-1/2 flex flex-col items-center"
+                >
+                  <span className="px-1.5 py-0.2 rounded bg-[#15803D] text-white font-mono-tabular text-[9px] font-bold shadow-2xs whitespace-nowrap">
+                    Q′={active.qPrime}
+                  </span>
+                </div>
               </div>
-            </div>
 
-            <div className="text-[11px] text-[#6B665C] leading-snug">{active.rationale}</div>
-
-            <div className="rounded-lg bg-[#15803D]/10 border border-[#15803D]/30 px-2.5 py-1.5 font-mono-tabular text-[11px] text-[#15803D] font-semibold">
-              d′ = {active.dPrime} ∈ [32,63] &nbsp;·&nbsp; ({active.pPrime}+{active.qPrime}) mod 32 ={' '}
-              {active.b} ✓
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 font-mono-tabular text-[10px]">
+                <span className="text-[#6B665C]">
+                  d = 42 → <strong className="text-[#111110]">d′ = {active.dPrime}</strong>
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-[#15803D]/12 text-[#15803D] font-bold">
+                  Tetap di [32, 63] ✓ · ({active.pPrime}+{active.qPrime}) mod 32 = {active.b} ✓
+                </span>
+              </div>
             </div>
           </div>
         </div>
