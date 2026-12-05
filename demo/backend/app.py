@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -9,7 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile  # noqa: E402
+from fastapi import APIRouter, FastAPI, File, Form, HTTPException, UploadFile  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import FileResponse, StreamingResponse  # noqa: E402
 
@@ -34,33 +35,47 @@ from demo.backend.service import (  # noqa: E402
     sample_path,
 )
 
-
-app = FastAPI(title="Adaptive Batik PVDM Demo API", version="1.0.0")
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+DEFAULT_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+DEFAULT_CORS_ORIGIN_REGEX = r"https://.*\.vercel\.app"
 
 
-@app.get("/api/health", response_model=HealthResponse)
+def _parse_cors_origins(raw: str | None) -> list[str]:
+    source = DEFAULT_CORS_ORIGINS if raw is None else raw
+    return [origin.strip().rstrip("/") for origin in source.split(",") if origin.strip()]
+
+
+def _parse_cors_origin_regex(raw: str | None) -> str | None:
+    if raw is None:
+        return DEFAULT_CORS_ORIGIN_REGEX
+    stripped = raw.strip()
+    return stripped or None
+
+
+router = APIRouter()
+
+
+@router.get("/")
+def get_root() -> dict[str, str]:
+    return {
+        "status": "ok",
+        "service": "Adaptive Batik PVDM Demo API",
+        "docs": "/docs",
+        "health": "/api/health",
+    }
+
+
+@router.get("/api/health", response_model=HealthResponse)
 def get_health() -> HealthResponse:
     return HealthResponse(status="ok", phase="phase-1-demo", branch="feat/demo")
 
 
-@app.get("/api/samples", response_model=SampleCatalogResponse)
+@router.get("/api/samples", response_model=SampleCatalogResponse)
 def get_samples() -> SampleCatalogResponse:
     samples = list_samples()
     return SampleCatalogResponse(count=len(samples), samples=samples)
 
 
-@app.get("/api/samples/{motif}/{filename}")
+@router.get("/api/samples/{motif}/{filename}")
 def get_sample_image(motif: str, filename: str) -> FileResponse:
     try:
         path = sample_path(motif, filename)
@@ -69,7 +84,7 @@ def get_sample_image(motif: str, filename: str) -> FileResponse:
     return FileResponse(path, media_type="image/png", filename=filename)
 
 
-@app.post("/api/embed", response_model=EmbedResponse)
+@router.post("/api/embed", response_model=EmbedResponse)
 def embed(request: EmbedRequest) -> EmbedResponse:
     try:
         cover = load_sample(request.motif, request.filename)
@@ -89,7 +104,7 @@ def embed(request: EmbedRequest) -> EmbedResponse:
     )
 
 
-@app.post("/api/embed/stream")
+@router.post("/api/embed/stream")
 def embed_streaming(request: EmbedRequest) -> StreamingResponse:
     try:
         cover = load_sample(request.motif, request.filename)
@@ -106,7 +121,7 @@ def embed_streaming(request: EmbedRequest) -> StreamingResponse:
     )
 
 
-@app.post("/api/inspect", response_model=InspectResponse)
+@router.post("/api/inspect", response_model=InspectResponse)
 def inspect_embed(request: InspectRequest) -> InspectResponse:
     payload = request.message.encode("utf-8")
     try:
@@ -124,7 +139,7 @@ def inspect_embed(request: InspectRequest) -> InspectResponse:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-@app.post("/api/extract", response_model=ExtractResponse)
+@router.post("/api/extract", response_model=ExtractResponse)
 async def extract(
     file: UploadFile = File(...),
     scheme: SchemeName | None = Form(default=None),
@@ -153,3 +168,24 @@ async def extract(
         ambiguous=ambiguous,
         candidates=candidates,
     )
+
+
+def create_app() -> FastAPI:
+    application = FastAPI(title="Adaptive Batik PVDM Demo API", version="1.0.0")
+
+    cors_origins = _parse_cors_origins(os.getenv("CORS_ORIGINS"))
+    cors_origin_regex = _parse_cors_origin_regex(os.getenv("CORS_ORIGIN_REGEX"))
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_origin_regex=cors_origin_regex,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    application.include_router(router)
+    return application
+
+
+app = create_app()

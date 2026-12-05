@@ -1,0 +1,44 @@
+# Version control & CI
+.git/
+.gitignore
+.github/
+
+# Editor & OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local caches & virtual environments
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+venv/
+env/
+demo/backend/.venv/
+node_modules/
+**/node_modules/
+graphify-out/
+
+# Frontend (deployed separately on Vercel)
+demo/frontend/
+demo/README.md
+
+# Non-runtime repository directories & artifacts
+tests/
+docs/
+paper/
+results/
+scripts/
+experiments/
+outputs/
+*.zip
+*.pdf
+README.md
+LICENSE
