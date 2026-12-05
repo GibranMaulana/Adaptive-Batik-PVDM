@@ -31,8 +31,8 @@
 
 \title{Steganografi Citra Batik Nusantara Menggunakan Metode Pixel-Value Differencing dan Fungsi Modulus (PVDM) dengan Tabel Rentang Kuantisasi Asimetris Berbasis Human Visual System pada Ruang Warna RGB}
 
-\author{Nama Penulis%
-\thanks{Naskah diajukan November 2026. Penulis berasal dari Program Studi Informatika / Ilmu Komputer (Afiliasi Penulis).}}
+\author{Adrian Alviano Susatyo, Gibran Maulana Azmi, Valentino Joan Cesar, dan Aerio Ade Putra%
+\thanks{Para penulis berasal dari Program Studi Informatika, Universitas Sebelas Maret, Surakarta, Indonesia (e-mail: adrianalvianosusatyo@student.uns.ac.id; narbig@student.uns.ac.id; valentinojoancesar@student.uns.ac.id; rndaerio@student.uns.ac.id).}}
 
 \maketitle
 
@@ -42,6 +42,16 @@ Steganografi domain spasial berbasis \textit{Pixel-Value Differencing and Modulu
 
 \begin{IEEEkeywords}
 Steganografi citra, pixel-value differencing and modulus function (PVDM), human visual system (HVS), tabel rentang asimetris, ruang warna RGB, Batik Nusantara.
+\end{IEEEkeywords}
+
+\renewcommand{\abstractname}{Abstract}
+\begin{abstract}
+Spatial-domain steganography based on Pixel-Value Differencing and Modulus Function (PVDM) effectively suppresses image distortion; however, classical grayscale formulations and Pixel Indicator-based RGB extensions still suffer from severe capacity waste and treat all color channels uniformly without accounting for human visual perception. This study proposes a full-RGB PVDM method (three simultaneously active channels) employing asymmetric quantization range tables guided by the Human Visual System (HVS) and ITU-R BT.601-7 luminance weights: the Green channel is protected with a 7-level table (at most 2 bits per pixel pair in smooth regions), the Red channel retains the standard 6-level table, and the Blue channel is expanded into a 5-level table (at least 4 bits in smooth regions). The proposed method (Scheme 3) is evaluated in a controlled (\textit{Batik vs.\ Batik}) benchmark against a re-implementation of Awate and Patil's Modified Pixel Indicator (Scheme 1) and a symmetric 6-level RGB PVDM (Scheme 2) across 45 Nusantara Batik images ($512 \times 512$, 24-bit lossless PNG) spanning Parang, Kawung, and Megamendung motifs. Experimental results demonstrate that Scheme 3 achieves average capacities of 168,175 bytes (5.13 bpp) on Parang, 171,475 bytes (5.23 bpp) on Kawung, and 162,182 bytes (4.95 bpp) on Megamendung, representing gains of +519.29\% to +566.33\% over Scheme 1 and +1.34\% to +2.09\% over Scheme 2. HVS protection is consistently confirmed: $\text{PSNR}_G$ remains the highest across all motifs and payload sizes (40.43--53.09 dB), $\text{SSIM}_Y$ outperforms Scheme 2 up to full capacity (0.9969--0.9981), $\text{SSIM}_{\text{RGB}} > 0.99$ is maintained up to 100 KB, and blind extraction achieves 100\% lossless recovery ($\text{BER} = 0.0\%$) with a very strong texture--capacity correlation ($r = 0.9574$).
+\end{abstract}
+
+\renewcommand{\IEEEkeywordsname}{Keywords}
+\begin{IEEEkeywords}
+Image steganography, pixel-value differencing and modulus function (PVDM), human visual system (HVS), asymmetric range tables, RGB color space, Nusantara Batik.
 \end{IEEEkeywords}
 
 \section{Pendahuluan}
@@ -105,7 +115,7 @@ Analisis Citra & Citra standar (Lena, Baboon) & Citra standar tanpa analisis tek
 \section{Metodologi yang Diusulkan}
 
 \subsection{Arsitektur Sistem}
-Gambar~\ref{fig:architecture} menampilkan alur penyisipan (\textit{embedding}) dan ekstraksi buta (\textit{blind extraction}). Citra penampung RGB 24-bit ($512 \times 512 \times 3$) dipisah menjadi kanal Red, Green, dan Blue. Sebelum dikonversi ke deretan bit (\textit{MSB-first}), pesan rahasia diawali \textit{header} panjang pesan 32-bit (\texttt{uint32} \textit{big-endian}) agar proses ekstraksi dapat berhenti tepat di akhir pesan tanpa memerlukan citra asli. Ketiga kanal diproses menggunakan tabel rentang asimetris HVS masing-masing, lalu digabungkan kembali menjadi citra stego berformat PNG \textit{lossless}.
+Gambar~\ref{fig:architecture} menampilkan alur penyisipan (\textit{embedding}) dan ekstraksi buta (\textit{blind extraction}). Citra penampung RGB 24-bit ($512 \times 512 \times 3$) dipisah menjadi kanal Red, Green, dan Blue. Sebelum dikonversi ke deretan bit (\textit{MSB-first}), pesan rahasia diawali \textit{header} panjang pesan 32-bit (\texttt{uint32} \textit{big-endian}) agar proses ekstraksi dapat berhenti tepat di akhir pesan tanpa memerlukan citra asli. Aliran bit disisipkan secara bergantian (\textit{interleaved}) per pasangan piksel horizontal pada ketiga kanal dalam urutan Red, Green, lalu Blue menggunakan tabel rentang asimetris HVS masing-masing, lalu digabungkan kembali menjadi citra stego berformat PNG \textit{lossless}.
 
 \begin{figure*}[t]
 \centering
@@ -117,13 +127,15 @@ Gambar~\ref{fig:architecture} menampilkan alur penyisipan (\textit{embedding}) d
 ]
 \node[box] (cover) {Citra Cover RGB\\($512\times 512\times 3$)};
 \node[box, right=of cover] (split) {Pemisahan Kanal\\(R, G, B)};
-\node[box, right=of split] (hdr) {Header 32-bit\\+ Aliran Bit};
-\node[box, right=of hdr] (asym) {PVDM Asimetris\\(G:7, R:6, B:5)};
+\node[box, right=of split] (pair) {Pasangan Piksel\\Interleaved R-G-B};
+\node[box, right=of pair] (asym) {PVDM Asimetris\\(G:7, R:6, B:5)};
+\node[box, above=0.45cm of asym] (hdr) {Header 32-bit\\+ Aliran Bit};
 \node[box, right=of asym] (fobp) {Step 4 FOBP\\+ Sub-range Guard};
 \node[box, right=of fobp] (stego) {Citra Stego\\(PNG Lossless)};
 
 \draw[arrow] (cover) -- (split);
-\draw[arrow] (split) -- (asym);
+\draw[arrow] (split) -- (pair);
+\draw[arrow] (pair) -- (asym);
 \draw[arrow] (hdr) -- (asym);
 \draw[arrow] (asym) -- (fobp);
 \draw[arrow] (fobp) -- (stego);
@@ -170,7 +182,7 @@ $R_7$ & $[128, 255], w=128, t=7$ & ---                  & --- \\
 \end{table*}
 
 \subsection{Algoritma Penyisipan (Step 1--4) dan Sub-Range Guard}
-Pada setiap kanal $c$, citra dibagi menjadi pasangan piksel horizontal $(P_{(i,x)}, P_{(i,y)})$ dengan indeks $i = 1, \dots, MN/2$, kemudian diproses sebagai berikut:
+Citra berukuran $H \times W$ dibagi menjadi pasangan piksel horizontal tidak tumpang tindih $(P_{(i,x)}, P_{(i,y)})$ dengan indeks $i = 1, \dots, HW/2$. Pada setiap pasangan piksel, ketiga kanal diproses berurutan ($c \in \{R, G, B\}$) secara \textit{interleaved} hingga seluruh aliran bit pesan tersisip, dengan langkah sebagai berikut:
 \begin{enumerate}
     \item \textit{Step 1 (Selisih dan Kapasitas):} Hitung $d_i = |P_{(i,x)} - P_{(i,y)}|$, petakan ke Tabel~\ref{tab:range_tables} untuk memperoleh $w_j$ dan $t = \lfloor \log_2(w_j) \rfloor$, lalu ambil $t$ bit dari aliran pesan rahasia menjadi nilai desimal $b$.
     \item \textit{Step 2 (Sisa Bagi):} Hitung nilai sisa bagi modular:
@@ -232,7 +244,7 @@ Dataset uji terdiri atas 45 citra Batik Nusantara ($512 \times 512$, 24-bit PNG 
 
 Kapasitas total, laju penyisipan ($\text{bpp}$), MSE, PSNR, SSIM~\cite{wang2004image}, BER, laju FOBP, dan korelasi Pearson $r$ dihitung melalui persamaan berikut:
 \begin{equation}
-\text{Cap}_{\text{Total}} = \sum_{i=1}^{MN/2} \left(t_{R,i} + t_{G,i} + t_{B,i}\right)
+\text{Cap}_{\text{Total}} = \sum_{i=1}^{HW/2} \left(t_{R,i} + t_{G,i} + t_{B,i}\right)
 \label{eq:cap}
 \end{equation}
 \begin{equation}
@@ -251,7 +263,7 @@ Kapasitas total, laju penyisipan ($\text{bpp}$), MSE, PSNR, SSIM~\cite{wang2004i
 \text{SSIM}(x,y) = \frac{(2\mu_x\mu_y + C_1)(2\sigma_{xy} + C_2)}{(\mu_x^2 + \mu_y^2 + C_1)(\sigma_x^2 + \sigma_y^2 + C_2)}
 \label{eq:ssim}
 \end{equation}
-dengan $C_1 = (0{,}01 \times 255)^2$, $C_2 = (0{,}03 \times 255)^2$, serta jendela Gaussian $11 \times 11$ ($\sigma = 1{,}5$), dihitung per kanal ($\text{SSIM}_R$, $\text{SSIM}_G$, $\text{SSIM}_B$), rata-rata $\text{SSIM}_{\text{RGB}}$, dan kanal luminansi ITU-R BT.601 ($\text{SSIM}_Y$). Ketepatan ekstraksi, laju FOBP, dan korelasi Pearson didefinisikan sebagai:
+dengan $C_1 = (0{,}01 \times 255)^2$, $C_2 = (0{,}03 \times 255)^2$, serta jendela Gaussian $11 \times 11$ ($\sigma = 1{,}5$), dihitung per kanal ($\text{SSIM}_R$, $\text{SSIM}_G$, $\text{SSIM}_B$), rata-rata $\text{SSIM}_{\text{RGB}}$, dan kanal luminansi ITU-R BT.601 ($\text{SSIM}_Y$). Ketepatan ekstraksi, laju FOBP (untuk skema 3-kanal simultan Skema~2 dan Skema~3; pada Skema~1 pembaginya adalah jumlah pasangan terpakai karena hanya 1 kanal aktif per pasangan), dan korelasi Pearson didefinisikan sebagai:
 \begin{align}
 \text{BER} &= \frac{\text{Jumlah Bit Galat}}{\text{Total Bit Pesan}} \times 100\% \label{eq:ber}\\
 \text{FOBP Rate} &= \frac{\text{Total FOBP}}{3 \times \text{Pasangan Terpakai}} \times 100\% \label{eq:ber_fobp}
@@ -266,10 +278,10 @@ r = \frac{\sum (x_i - \bar{x})(y_i - \bar{y})}{\sqrt{\sum (x_i - \bar{x})^2 \sum
 \section{Hasil Eksperimen dan Pembahasan}
 
 \subsection{Verifikasi Implementasi dan Uji Lossless}
-Sebelum evaluasi penuh, mesin inti dan ketiga skema telah diverifikasi melalui 89 pengujian otomatis (\textit{89 passed, 0 failed}), mencakup replikasi presisi Tabel~2 dan Tabel~3 Wang dkk.~\cite{wang2008high}, pengujian individual seluruh 8 kasus Step~3, serta uji simpan-muat ulang PNG lintas motif. Pada seluruh 45 citra dan seluruh variasi ukuran pesan, ekstraksi buta menghasilkan $\text{BER} = 0{,}0\%$.
+Sebelum evaluasi penuh, mesin inti dan ketiga skema telah diverifikasi melalui 107 pengujian otomatis inti (\textit{107 passed, 0 failed}), mencakup replikasi presisi Tabel~2 dan Tabel~3 Wang dkk.~\cite{wang2008high}, pengujian individual seluruh 8 kasus Step~3, validasi metrik evaluasi, serta uji simpan-muat ulang PNG lintas motif. Pada seluruh 45 citra dan seluruh variasi ukuran pesan yang memenuhi kapasitas, ekstraksi buta menghasilkan $\text{BER} = 0{,}0\%$.
 
 \subsection{Analisis Kapasitas Maksimum per Kanal (Batik vs.\ Batik)}
-Tabel~\ref{tab:capacity} dan Gambar~\ref{fig:capacity} memperlihatkan perbandingan kapasitas maksimum pada 45 citra Batik. Skema~1 hanya mampu menampung rata-rata 24.339--27.623 byte (0,74--0,84 bpp) sehingga gagal menyisipkan pesan 50~KB dan 100~KB. Sebaliknya, Skema~3 mencapai rata-rata 168.175 byte (5,13 bpp) pada Parang, 171.475 byte (5,23 bpp) pada Kawung, dan 162.182 byte (4,95 bpp) pada Megamendung, unggul +519,29\% hingga +566,33\% terhadap Skema~1 dan +1,34\% hingga +2,09\% terhadap Skema~2. Alokasi kapasitas per kanal membuktikan desain asimetris bekerja optimal: Blue menampung porsi terbesar (66.959--68.116 byte), Red di posisi menengah (53.869--56.058 byte), dan Green paling dibatasi (41.354--47.682 byte).
+Tabel~\ref{tab:capacity} dan Gambar~\ref{fig:capacity} memperlihatkan perbandingan kapasitas maksimum pada 45 citra Batik. Skema~1 hanya mampu menampung rata-rata 24.339--27.623 byte (0,74--0,84 bpp) sehingga gagal menyisipkan pesan 50~KB dan 100~KB, bahkan satu citra Megamendung (\texttt{megamendung\_06.png}, kapasitas bersih 7.700 byte) gagal memuat pesan 10~KB. Sebaliknya, Skema~3 mencapai rata-rata 168.175 byte (5,13 bpp) pada Parang, 171.475 byte (5,23 bpp) pada Kawung, dan 162.182 byte (4,95 bpp) pada Megamendung, unggul +519,29\% hingga +566,33\% terhadap Skema~1 dan +1,34\% hingga +2,09\% terhadap Skema~2. Alokasi kapasitas per kanal membuktikan desain asimetris bekerja optimal: Blue menampung porsi terbesar (66.959--68.116 byte), Red di posisi menengah (53.869--56.058 byte), dan Green paling dibatasi (41.354--47.682 byte).
 
 \begin{table*}[t]
 \centering
@@ -306,7 +318,7 @@ Megamendung & Skema 1 (Awate \& Patil) & 0,00     & 12.160,33 & 12.178,60 & 24.3
 \end{figure*}
 
 \subsection{Evaluasi Kualitas Citra Multimetrik dan Validasi HVS}
-Tabel~\ref{tab:quality} dan Tabel~\ref{tab:per_channel_mse_ssim}, bersama Gambar~\ref{fig:psnr} dan Gambar~\ref{fig:ssim}, memvalidasi efektivitas proteksi kanal Green. Pada 100\% motif dan ukuran pesan pada Skema~3, kanal Green selalu mencatat nilai PSNR tertinggi (40,43--53,09~dB, lebih tinggi +0,59 hingga +1,06~dB dibanding $\text{PSNR}_G$ Skema~2), $\text{MSE}_G$ terendah (0,3613--8,2942), serta $\text{SSIM}_G$ tertinggi (0,9953--0,9998). Dampaknya, kualitas luminansi manusia ($\text{SSIM}_Y$) pada Skema~3 selalu mengungguli atau menyamai Skema~2 hingga kapasitas penuh (0,9969--0,9981 vs.\ 0,9955--0,9976), sedangkan $\text{SSIM}_{\text{RGB}}$ terjaga di atas 0,99 hingga \textit{payload} 100~KB (0,9902--0,9996).
+Tabel~\ref{tab:quality} dan Tabel~\ref{tab:per_channel_mse_ssim}, bersama Gambar~\ref{fig:psnr} dan Gambar~\ref{fig:ssim}, memvalidasi efektivitas proteksi kanal Green. Pada 100\% motif dan ukuran pesan pada Skema~3, kanal Green selalu mencatat nilai PSNR tertinggi (40,43--53,09~dB, lebih tinggi +0,46 hingga +1,06~dB dibanding $\text{PSNR}_G$ Skema~2), $\text{MSE}_G$ terendah (0,3613--8,2942), serta $\text{SSIM}_G$ tertinggi (0,9953--0,9998). Dampaknya, kualitas luminansi manusia ($\text{SSIM}_Y$) pada Skema~3 selalu mengungguli atau menyamai Skema~2 hingga kapasitas penuh (0,9969--0,9981 vs.\ 0,9955--0,9976), sedangkan $\text{SSIM}_{\text{RGB}}$ terjaga di atas 0,99 hingga \textit{payload} 100~KB (0,9902--0,9996).
 
 \begin{table*}[t]
 \centering
@@ -328,7 +340,7 @@ Parang      & Skema 1 & 10 KB  & 10.240  & 0,5317 & $\infty$ & 50,25 & 50,29 & 5
             & Skema 3 & 10 KB  & 10.240  & 0,6161 & 51,94 & 52,99 & 49,75 & 51,19 & 0,9992 & 0,9998 & 0,0\% & 547,73 \\
             & Skema 3 & 50 KB  & 51.200  & 2,9283 & 45,05 & 46,06 & 42,81 & 44,28 & 0,9952 & 0,9991 & 0,0\% & 2.692,67 \\
             & Skema 3 & 100 KB & 102.400 & 5,8635 & 41,99 & 42,95 & 39,78 & 41,23 & 0,9902 & 0,9982 & 0,0\% & 5.639,33 \\
-            & Skema 3 & Full   & 168.171 & 10,0900 & 39,74 & 40,69 & 37,53 & 38,97 & 0,9839 & 0,9970 & 0,0\% & 9.822,07 \\
+            & Skema 3 & Full   & 168.171 & 10,0855 & 39,74 & 40,69 & 37,53 & 38,97 & 0,9839 & 0,9970 & 0,0\% & 9.822,07 \\
 \midrule
 Kawung      & Skema 1 & 10 KB  & 10.240  & 0,4056 & $\infty$ & 50,69 & 50,78 & 52,50 & 0,9997 & 0,9998 & 0,0\% & 264,67 \\
             & Skema 1 & Full   & 27.619  & 1,1125 & $\infty$ & 46,38 & 46,40 & 48,15 & 0,9992 & 0,9995 & 0,0\% & 716,47 \\
@@ -341,7 +353,7 @@ Kawung      & Skema 1 & 10 KB  & 10.240  & 0,4056 & $\infty$ & 50,69 & 50,78 & 5
             & Skema 3 & 100 KB & 102.400 & 4,6325 & 42,43 & 42,95 & 40,55 & 41,83 & 0,9958 & 0,9988 & 0,0\% & 3.509,07 \\
             & Skema 3 & Full   & 171.471 & 7,8319 & 40,20 & 40,73 & 38,31 & 39,59 & 0,9928 & 0,9981 & 0,0\% & 6.007,67 \\
 \midrule
-Megamendung & Skema 1 & 10 KB  & 10.240  & 0,3882 & $\infty$ & 50,47 & 51,68 & 52,71 & 0,9994 & 0,9997 & 0,0\% & 126,64 \\
+Megamendung & Skema 1 & 10 KB$^*$ & 10.240  & 0,3882 & $\infty$ & 50,47 & 51,68 & 52,71 & 0,9994 & 0,9997 & 0,0\% & 126,64 \\
             & Skema 1 & Full   & 24.335  & 1,0671 & $\infty$ & 46,16 & 47,37 & 48,40 & 0,9987 & 0,9993 & 0,0\% & 383,07 \\
             & Skema 2 & 10 KB  & 10.240  & 0,5288 & 50,74 & 51,84 & 53,30 & 51,72 & 0,9994 & 0,9997 & 0,0\% & 760,87 \\
             & Skema 2 & 50 KB  & 51.200  & 2,6300 & 43,67 & 44,70 & 46,12 & 44,60 & 0,9969 & 0,9986 & 0,0\% & 3.741,00 \\
@@ -354,6 +366,8 @@ Megamendung & Skema 1 & 10 KB  & 10.240  & 0,3882 & $\infty$ & 50,47 & 51,68 & 5
 \bottomrule
 \end{tabular}%
 }
+\vspace{2pt}
+\par\raggedright\scriptsize $^*$Rata-rata dari $n=14$ citra karena \texttt{megamendung\_06.png} berkapasitas bersih 7.700 byte pada Skema~1 (di bawah 10~KB).
 \end{table*}
 
 \begin{table*}[t]
@@ -387,7 +401,7 @@ Kawung      & Skema 1 & 10 KB  & 0,0000 & 0,6170 & 0,5997  & 1,0000 & 0,9995 & 0
             & Skema 3 & 100 KB & 4,1433 & 3,7658 & 5,9884  & 0,9969 & 0,9980 & 0,9924 \\
             & Skema 3 & Full   & 7,0140 & 6,3651 & 10,1167 & 0,9947 & 0,9966 & 0,9873 \\
 \midrule
-Megamendung & Skema 1 & 10 KB  & 0,0000 & 0,6639 & 0,5006  & 1,0000 & 0,9992 & 0,9991 \\
+Megamendung & Skema 1 & 10 KB$^*$ & 0,0000 & 0,6639 & 0,5006  & 1,0000 & 0,9992 & 0,9991 \\
             & Skema 1 & Full   & 0,0000 & 1,8059 & 1,3955  & 1,0000 & 0,9980 & 0,9979 \\
             & Skema 2 & 10 KB  & 0,7037 & 0,5252 & 0,3576  & 0,9993 & 0,9995 & 0,9995 \\
             & Skema 2 & 50 KB  & 3,3791 & 2,6294 & 1,8815  & 0,9965 & 0,9971 & 0,9971 \\
@@ -399,6 +413,8 @@ Megamendung & Skema 1 & 10 KB  & 0,0000 & 0,6639 & 0,5006  & 1,0000 & 0,9992 & 0
             & Skema 3 & Full   & 10,6012 & 7,4189 & 9,6795 & 0,9894 & 0,9954 & 0,9717 \\
 \bottomrule
 \end{tabular}
+\vspace{2pt}
+\par\centering\scriptsize $^*$Rata-rata dari $n=14$ citra karena \texttt{megamendung\_06.png} berkapasitas bersih 7.700 byte pada Skema~1 (di bawah 10~KB).
 \end{table*}
 
 \begin{figure*}[t]
