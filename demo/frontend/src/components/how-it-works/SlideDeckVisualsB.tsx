@@ -88,7 +88,8 @@ export function Slide4Visual({ replayCount }: VisualProps) {
             P + Q = 178 + 220 = <strong>398</strong>
           </div>
           <div className="font-mono-tabular text-[11px] text-[#6B665C] mt-0.5">
-            398 mod 32 = 12×32 + <strong className="text-[#9A6B2F]">14</strong>
+            398 = 12×32 + <strong className="text-[#9A6B2F]">14</strong> → mod 32 ={' '}
+            <strong className="text-[#9A6B2F]">14</strong>
           </div>
         </div>
 
